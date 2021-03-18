@@ -6,11 +6,20 @@ The TrustedForm Android Mobile SDK enables developers to add the TrustedForm fun
 
 # Quick start guide
 
-Minimal SDK: 21
+Minimal SDK: 24
 
-## Adding library dependency
+## Adding the SDK to an Android project
+### GitHub Package Registry
+SDK package is currently hosted on GitHub Package Registry - to be able to access it through Android Studio/gradle a Personal Access Token may be required. Below you'll find basic steps to generate it and use it in your gradle configuration.
+SDK distribution method may change in future releases.
 
-Declare Maven GitHub packages private repository in project `build.gradle`:
+### Generate a Personal Access Token for GitHub
+Navigate to `Personal access tokens` page on GitHub:
+`Settings -> Developer Settings -> Personal Access Tokens -> Generate new token`
+Make sure to select the `("read:packages")` scope and click "Generate token".
+
+### Update build.gradle inside the application module
+Add the following code to build.gradle inside your application module:
 ```
   repositories {
         google()
@@ -18,6 +27,12 @@ Declare Maven GitHub packages private repository in project `build.gradle`:
         maven {
             name = "GitHubPackages"
             url = uri("https://maven.pkg.github.com/activeprospect/trustedform-android-sdk")
+            
+             credentials {
+                username = GITHUB_USERNAME
+                password = GITHUB_ACCESS_TOKEN
+            }
+
         }
     }
    dependencies {
@@ -25,7 +40,7 @@ Declare Maven GitHub packages private repository in project `build.gradle`:
     }
 ```
 
-Declare library dependency in app `build.gradle`:
+### Declare library dependency in app `build.gradle`:
 ```
 dependencies {
 
@@ -35,23 +50,11 @@ dependencies {
     implementation "ActiveProspect:sdk-dev:0.1.0"
 ```
 
-Dependency declaration:
-
-```
- @Provides
-        fun provideTrustedForm(app: Application): TrustedForm = TrustedForm
-```
-
-```
-    @Inject
-    lateinit var trustedForm: TrustedForm
-```
-
 ## Configuring TrustedForm Mobile SDK
 The TrustedForm Mobile SDK has to be initialized properly before you can use its functionalities. To configure the SDK use the `configure(appId, activityContext)` method:
 
 ```
-trustedForm.configure(BuildConfig.APPLICATION_ID, requireContext())
+TrustedForm.configure(BuildConfig.APPLICATION_ID, requireContext())
 ```
 
 ## Creating a certificate
@@ -59,7 +62,7 @@ After TrustedForm has been configured, we can request a TrustedForm Certificate 
 
 ```
  val consentText = getString(R.string.checkable_terms_text)
- trustedForm.createCertificate(consentText) { cert -> ... }
+ TrustedForm.createCertificate(consentText) { cert -> ... }
 ```
 
 ## Initializing TrustedFormWidget
@@ -75,7 +78,7 @@ You can find the XML view declaration below:
 
 Assign the Certificate to it as shown:
 ```
- trustedForm.createCertificate(consentText) { cert ->
+ TrustedForm.createCertificate(consentText) { cert ->
             widgetFormDemo.initialize(cert)
         }
 ```
@@ -96,12 +99,12 @@ The below example shows how to fully set up TrustedForm Android SDK for use:
         textDemoEmail.isSensitive = true
 
         val consentText = getString(R.string.checkable_terms_text)
-        trustedForm.configure(BuildConfig.APPLICATION_ID, requireContext())
+        TrustedForm.configure(BuildConfig.APPLICATION_ID, requireContext())
 
         widgetFormDemo.isCheckboxRequired = false
         widgetFormDemo.isSubmitEnabled = true
 
-        trustedForm.createCertificate(consentText) { certificate ->
+        TrustedForm.createCertificate(consentText) { certificate ->
             fragmentViewModel.setCertificate(certificate) 
             widgetFormDemo.initialize(certificate )
         }
@@ -189,8 +192,7 @@ TrustedForm Mobile SDK provides a `TrustedForm` class, with additional methods t
 |--|--|
 | [configure](#trustedforminterface.configure-method) | Initialize dependencies and application id used by the library |
 | [createCertificate](#trustedforminterface.createcertificate-method) | Create a `Certificate` required to initialize the `TrustedFormWidget`. |
-| [addScreenshotTo](#trustedforminterface.addscreenshotto-method)| Take a screenshot of the user's viewport and attach it to a `Certificate`. Screenshots will be removed from the user’s device after they have been sent over the API. |
-| [postEvent](#trustedforminterface.postevent-method)| Record a `TrustedFormEvent` and attach it to the `Certificate`. |
+| [addScreenshotTo](#trustedforminterface.addscreenshotto-method)| Take a screenshot of the user's viewport and attach it to a `Certificate`. |
 
 ### TrustedForm.configure Method
 
@@ -205,7 +207,3 @@ TrustedForm Mobile SDK provides a `TrustedForm` class, with additional methods t
 `TrustedForm` provides the `addScreenshotTo` method, which takes a screenshot current visible view,  and attaches it the `Certificate`.
 
 Screenshots will be removed from the user’s device after they have been sent over the API.
-
-### TrustedForm.postEvent Method
-
-`TrustedForm` provides the `postEvent` method, which can be used to manually record a `TrustedFormEvent` and document it on the `Certificate`.
