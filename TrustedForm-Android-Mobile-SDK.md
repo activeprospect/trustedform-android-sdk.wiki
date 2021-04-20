@@ -215,52 +215,37 @@ The TrustedFormWidget automatically records the following user interactions and 
 
 ## Automatic tracking of interaction events
 
-TrustedForm Mobile SDK tracks user activity on a displayed form. We identify following user actions:
+TrustedForm Mobile SDK tracks user activity on a selected form. We identify following user actions:
 
 | User Action | Parameters Logged |
 |--|--|
-| [tap](#trustedform.tap)| `x` position, `y` position, tapped controls `id` |
-| [focus](#trustedform.focus)| focused controls `id`|
+| [tap](#trustedform.tap)| `x` position, `y` position, tapped control's `id` |
+| [focus](#trustedform.focus)| focused control's `id`|
 | [input changed](#trustedform.input-changed) | `id` of the control, new `value` |
 
 ### trustedform.tap
 
-After user taps on a view, an event is send with view's id and fingers `x,y` position on screen.
+After user taps on an interactive view, e.g. a button - an event is sent with view's `id` and touch `x,y` position on screen.
 
 ### trustedform.focus
 
-After focus is switched to a different control, an event is send with view `id`.
+After focus is switched to a different control, an event is sent with view's `id`.
 
 ### trustedform.input-changed
 
-When user edits control's content, e.g. text field input - an event is sent with control's `id` and new value.
+When user edits control's content, e.g. text field input - an event is sent with control's `id` and the new value.
 
 ### Additional events
 | Event | Details |
 |--|--|
-| `Consent visible` | recorder when consent language becomes visible to the user |
+| `Consent visible` | recorded when consent language becomes visible to the user |
 | `Consent hidden` | recorded when consent language disappears from the users view |
 ---
 
 # Configuring TrustedForm events tracking
-TrustedForm Mobile SDK attempts to track user gestures, but to enable it host app has to dispatch touch events to TrustedForm. It can be done as shown below
+To enable tracking you'll need to specify a `Certificate` that the events should be tracked for. We've provided the `startTracking` method for this purpose. `startTracking` is meant to be invoked when a form is presented to the user. To disable tracking `stopTracking` method should be invoked, usually after user's interaction with the form is finished and it's no longer visible.
 
-```
-class MainActivity() : Activity() {
-
-   [...]
-
-    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-
-        TrustedForm.default.onTouchEvent(ev)
-        return super.dispatchTouchEvent(ev)
-    }
-
-```
-
-After setting up touch events dispatching to TrustedForm, you'll need to initiate tracking and specify a Certificate that the events should be tracked for. We've provided a `startTracking` and `stopTracking` methods for this purpose. `startTracking` is meant to be invoked when a form is presented to the user and `stopTracking` should be invoked after user's interaction with the form is finished and it's no longer visible.
-
-Here's an example of tracking setup:
+Here's an example of a basic tracking setup:
 
 ```
 class ExampleFragment() : Fragment() {
