@@ -291,14 +291,14 @@ Screenshots will be removed from the user’s device after they have been sent o
 
 ## Trusted Form Widget Anatomy
 
-![TrustedFormWidgetAnatomy.png](https://user-images.githubusercontent.com/79461692/114863390-f5b5a980-9def-11eb-9267-c5c73da0c9ad.png)
+![TrustedFormWidgetAnatomy](https://user-images.githubusercontent.com/79461692/138515117-f1376bd2-3408-4545-afdf-5fd062be677b.png)
 
 1. Consent Background
 2. Consent Checkbox
 3. Consent Text
-4. Trusted Form Help
 5. Submit Button
 6. Submit Button Text
+
 # Customizing the widget
 We've provided 2 ways in which you can customize your widget: 
  * using XML attributes 
