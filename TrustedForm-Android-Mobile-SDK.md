@@ -304,7 +304,7 @@ We've provided 2 ways in which you can customize your widget:
  * using XML attributes 
  * class parameters.
 
-## 3.1 Trusted Form Widget XML Customization
+## Trusted Form Widget XML Customization
 Mobile SDK allows developer to use XML attributes for changing colors of widget view.
 
 Below you can find an example of a customized widget:
@@ -321,7 +321,7 @@ Below you can find an example of a customized widget:
             submitButtonTextColor="@{@color/white}" />
 ```
 
-## 3.2 Trusted Form Widget Customization
+## Trusted Form Widget Customization
 Another way to customize widget is to use widget class properties in code.
 
 ```         
@@ -331,16 +331,6 @@ Another way to customize widget is to use widget class properties in code.
             widget.consentBackgroundColor = Color.BLACK
             widget.consentTextColor = Color.BLACK
 ```
-
-# 4. Limitations
-In order to prevent un-readable text and low contrast color compositions library tries to sanitize provided custom colors by calculating contrast difference between them. They are checked within two separate groups:
-1. Consent text color and consent background color
-2. "Submit" button text color and "Submit" button background color
-
-Contrast ratio greater than <b>4.0</b> is required. If it's lower than that widget falls back to default colors.
-You can check contrast ratio between two colors using this page: https://contrast-ratio.com.
-
----
 
 ## Customizable attributes
 
@@ -361,3 +351,12 @@ You can check contrast ratio between two colors using this page: https://contras
 | `consentBackgroundColor` | color | `consentBackgroundColor: Int` | Color of a background under consent text |
 | `isCheckboxRequired` | boolean | `isCheckboxRequired: Boolean` | Determines if a checkbox next to consent text is required to be checked and if it’s visible |
 
+## Limitations
+In order to prevent un-readable text and low contrast color compositions library tries to sanitize provided custom colors by calculating contrast difference between them. They are checked within two separate groups:
+1. Consent text color and consent background color
+2. "Submit" button text color and "Submit" button background color
+
+Contrast ratio greater than <b>4.0</b> is required. If it's lower than that widget falls back to default colors.
+You can check contrast ratio between two colors using this page: https://contrast-ratio.com.
+
+---
