@@ -307,7 +307,7 @@ We've provided 2 ways in which you can customize your widget:
 ## 3.1 Trusted Form Widget XML Customization
 Mobile SDK allows developer to use XML attributes for changing colors of widget view.
 
-Below you can find an example of fully customized widget:
+Below you can find an example of a customized widget:
 ```
    <com.activeprospect.trustedform.sdk.api.view.TrustedFormWidget
             android:id="@+id/widgetFormDemo"
@@ -344,40 +344,20 @@ You can check contrast ratio between two colors using this page: https://contras
 
 ## Customizable attributes
 
-| Method | Description |
-|--|--|
-| [consentBackgroundColor](#trustedformwidget.consentBackgroundColor-method) | Changes color of consent background |
-| [consentTextColor](#trustedformwidget.consentTextColor-method) | Changes color of consent text |
-| [consentBorderColor](#trustedformwidget.consentBorderColor-method) | Changes color of consent border |
-| [submitButtonColor](#trustedformwidget.submitButtonColor-method) | Changes color of widget's button |
-| [submitButtonDisabledColor](#trustedformwidget.submitButtonDisabledColor-method) | Changes disabled state color of widget's button |
-| [submitButtonTextColor](#trustedformwidget.submitButtonTextColor-method) | Changes color of widget's button text |
-| [submitButtonText](#trustedformwidget.submitButtonText-method) | Changes text displayed on widget's button |
+| XML Attribute Name | Format | Field or Function Name | Description |
+|--|--|--|--|
+| `submitButtonTextAppearance` | reference | `setSubmitButtonTextAppearance(@StyleRes resId: Int)` | Reference to another styleable resource with text appearance attributes for a submit button. |
+| `submitButtonCornerRadius` | dimension | `setSubmitButtonCornerRadius(@Px radius: Int)` | Radius of submit button’s background rounded corners |
+| `submitButtonHeight` | dimension | `setSubmitButtonHeight(@Px height: Int)` | Height of the submit button |
+| `submitButtonColor` | color | `submitButtonColor: Int` | Color of submit button’s background in enabled state |
+| `submitButtonDisabledColor` | color | `submitButtonDisabledColor: Int ` | Color of submit button’s background in disabled state |
+| `submitButtonTextColor` | color | `submitButtonTextColor: Int` | Color of submit button’s text |
+| `submitButtonText` | string | `submitButtonText: String` | Text used as submit button’s label |
+| `consentTextAppearance` | reference | `setConsentTextAppearance(@StyleRes resId: Int)` | Reference to another styleable resource with text appearance attributes of a consent text. |
+| `consentTextColor` | color | `consentTextColor: Int` | Color of the consent’s text |
+| `consentPosition` | enum (top, bottom) | `setConsentPosition(position: Position)` | Position of a card with consent text relative to submit button |
+| `isConsentBorderVisible` | boolean | `isConsentBorderVisible: Boolean ` | Determines whether or not a border around the consent text is visible |
+| `consentBorderColor` | color | `consentBorderColor: Int` | Color of the border around consent text |
+| `consentBackgroundColor` | color | `consentBackgroundColor: Int` | Color of a background under consent text |
+| `isCheckboxRequired` | boolean | `isCheckboxRequired: Boolean` | Determines if a checkbox next to consent text is required to be checked and if it’s visible |
 
-#### TrustedFormWidget.consentBackgroundColor
-
-`TrustedFormWidget.consentBackgroundColor` is used to change consent background color.
-
-#### TrustedFormWidget.consentTextColor
-
-`TrustedFormWidget.consentTextColor` is used to change consent text color.
-
-#### TrustedFormWidget.consentBorderColor
-
-`TrustedFormWidget.consentBorderColor` is used to change consent border color.
-
-#### TrustedFormWidget.submitButtonColor
-
-`TrustedFormWidget.submitButtonColor` is used to change color of widget submit button.
-
-#### TrustedFormWidget.submitButtonDisabledColor
-
-`TrustedFormWidget.submitButtonDisabledColor` is used to change color of disabled widget submit button.
-
-#### TrustedFormWidget.submitButtonTextColor
-
-`TrustedFormWidget.submitButtonTextColor` is used to change color of "Submit" button label.
-
-#### TrustedFormWidget.submitButtonText
-
-`TrustedFormWidget.submitButtonText` is used to change text of "Submit" button.
