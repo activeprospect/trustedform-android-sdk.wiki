@@ -51,10 +51,24 @@ dependencies {
 ```
 
 ## Configuring TrustedForm Mobile SDK
-The TrustedForm Mobile SDK has to be initialized properly before you can use its functionalities. To configure the SDK use the `configure(appId, authToken, application)` method:
+The TrustedForm Mobile SDK has to be initialized properly before you can use its functionalities. 
 
+### Version >= 0.4.0
+To configure the SDK use the `configure(appId, apiUrl, certUrl, accessToken, application)` method:
 ```
-TrustedForm.configure(BuildConfig.APPLICATION_ID, authenticationToken, application)
+TrustedForm.configure(
+            appId = BuildConfig.APPLICATION_ID,
+            apiUrl = BuildConfig.TRUSTED_FORM_URL,
+            certUrl = BuildConfig.CERTIFICATE_URL,
+            accessToken = BuildConfig.API_TOKEN,
+            application = this
+        )
+```
+
+### Version <= 0.3.1
+To configure the SDK use the `configure(appId, accessToken, application)` method:
+```
+TrustedForm.configure(BuildConfig.APPLICATION_ID, accessToken, application)
 ```
 
 ## Creating a certificate
