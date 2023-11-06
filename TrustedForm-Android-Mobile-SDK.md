@@ -125,7 +125,7 @@ You can find the compose view declaration below:
         onSubmit =  { //TODO: Implement submit click },
         certificate = viewModel.cerificate,
         isSubmitEnabled = isLoaded
-       )
+   )
 ```
 
 Assign the Certificate to it as shown:
@@ -382,6 +382,24 @@ Another way to customize widget is to use widget class properties in code.
             widget.consentBorderColor = Color.GRAY
             widget.consentBackgroundColor = Color.BLACK
             widget.consentTextColor = Color.BLACK
+```
+
+## Jetpack Compose Trusted Form Widget Customization
+Another way to customize widget is to use widget class properties in code.
+
+```         
+    TrustedFormWidget(
+        modifier = Modifier.fillMaxSize(),
+        onConsentChange = { consentGiven -> //TODO: Implement consent change },
+        onSubmit =  { //TODO: Implement submit click },
+        certificate = viewModel.cerificate,
+        isSubmitEnabled = isLoaded,
+        submitButtonColor = Color.Red.toArgb(),
+        submitButtonTextColor = Color.Black.toArgb(),
+        consentBorderColor = Color.Blue.toArgb(),
+        consentBackgroundColor = Color.DarkGray.toArgb(),
+        consentTextColor = Color.Green.toArgb()
+  )
 ```
 
 ## Customizable attributes
