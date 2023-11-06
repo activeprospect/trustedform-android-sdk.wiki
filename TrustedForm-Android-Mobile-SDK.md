@@ -7,6 +7,7 @@ The TrustedForm Android Mobile SDK enables developers to add the TrustedForm fun
 # Quick start guide
 
 Minimal SDK(TrustedForm): 21
+
 Minimal SDK(TrustedForm Compose): 24
 
 
