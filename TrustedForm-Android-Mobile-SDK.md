@@ -6,7 +6,9 @@ The TrustedForm Android Mobile SDK enables developers to add the TrustedForm fun
 
 # Quick start guide
 
-Minimal SDK: 21
+Minimal SDK(TrustedForm): 21
+Minimal SDK(TrustedForm Compose): 24
+
 
 ## Adding the SDK to an Android project
 ### GitHub Package Registry
@@ -40,15 +42,31 @@ Add the following code to build.gradle inside your application module:
     }
 ```
 
-### Declare library dependency in app `build.gradle`:
+### Declare Traditional Android UI Toolkit (XML Based Views) library dependency in app `build.gradle`:
 ```
 dependencies {
 
     implementation "org.jetbrains.kotlin:kotlin-stdlib:$kotlinVersion"
     ...
 
-    implementation "active-prospect:trusted-form:0.2.4"
+    implementation "active-prospect:trusted-form:$latestTrustedFormVersion"
 ```
+
+### Declare Jetpack Compose library dependency in app `build.gradle`. Ensure that dataBinding and compose are both enabled:
+```
+android {
+    buildFeatures {
+        compose true
+        dataBinding true
+    }
+}
+
+dependencies {
+
+    implementation "org.jetbrains.kotlin:kotlin-stdlib:$kotlinVersion"
+    ...
+
+    implementation "active-prospect:trusted-form-compose:$latestTrustedFormVersion"
 
 ## Configuring TrustedForm Mobile SDK
 The TrustedForm Mobile SDK has to be initialized properly before you can use its functionalities. 
@@ -88,6 +106,25 @@ You can find the XML view declaration below:
             android:id="@+id/widgetFormDemo"
             android:layout_width="0dp"
             android:layout_height="wrap_content" />
+```
+For Jetpack Compose, Ensure that app parent theme inherits from Material Components in your themes.xml:
+
+```
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.ClientApplicationTheme" parent="Theme.MaterialComponents.Bridge" />
+</resources>
+```
+
+You can find the compose view declaration below:
+```
+   TrustedFormWidget(
+        modifier = Modifier.fillMaxSize(),
+        onConsentChange = { consentGiven -> //TODO: Implement consent change },
+        onSubmit =  { //TODO: Implement submit click },
+        certificate = viewModel.cerificate,
+        isSubmitEnabled = isLoaded
+       )
 ```
 
 Assign the Certificate to it as shown:
