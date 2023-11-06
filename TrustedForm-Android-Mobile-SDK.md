@@ -67,6 +67,7 @@ dependencies {
     ...
 
     implementation "active-prospect:trusted-form-compose:$latestTrustedFormVersion"
+```
 
 ## Configuring TrustedForm Mobile SDK
 The TrustedForm Mobile SDK has to be initialized properly before you can use its functionalities. 
