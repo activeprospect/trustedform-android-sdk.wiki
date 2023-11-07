@@ -51,6 +51,7 @@ dependencies {
     ...
 
     implementation "active-prospect:trusted-form:$latestTrustedFormVersion"
+}
 ```
 
 ### Declare Jetpack Compose library dependency in app `build.gradle`. Ensure that dataBinding and compose are both enabled:
@@ -68,6 +69,7 @@ dependencies {
     ...
 
     implementation "active-prospect:trusted-form-compose:$latestTrustedFormVersion"
+}
 ```
 
 ## Configuring TrustedForm Mobile SDK
@@ -109,7 +111,15 @@ You can find the XML view declaration below:
             android:layout_width="0dp"
             android:layout_height="wrap_content" />
 ```
-For Jetpack Compose, Ensure that app parent theme inherits from Material Components in your themes.xml:
+
+Assign the Certificate to it as shown:
+```
+ TrustedForm.default.createCertificate(consentText) { cert ->
+            widgetFormDemo.initialize(cert)
+        }
+```
+
+For Jetpack Compose, ensure that app parent theme inherits from Material Components in your themes.xml:
 
 ```
 <?xml version="1.0" encoding="utf-8"?>
@@ -118,22 +128,16 @@ For Jetpack Compose, Ensure that app parent theme inherits from Material Compone
 </resources>
 ```
 
-You can find the compose view declaration below:
+You can find the compose view declaration and how assign the Certificate below:
 ```
    TrustedFormWidget(
         modifier = Modifier.fillMaxSize(),
         onConsentChange = { consentGiven -> //TODO: Implement consent change },
         onSubmit =  { //TODO: Implement submit click },
         certificate = viewModel.cerificate,
-        isSubmitEnabled = isLoaded
+        isSubmitEnabled = isLoaded,
+        [...]
    )
-```
-
-Assign the Certificate to it as shown:
-```
- TrustedForm.default.createCertificate(consentText) { cert ->
-            widgetFormDemo.initialize(cert)
-        }
 ```
 
 ## Specifying sensitive fields
@@ -208,7 +212,7 @@ Screenshots are taken automatically:
 
 | Method | Description |
 |--|--|
-| [initialize](#trustedformwidget.initialize-method) | Initialize widget with Trusted certificate |
+| [initialize](#trustedformwidget.initialize-method) | Initialize widget with Trusted certificate. In the compose widget, the initialization happens within the Composable provided. |
 | [isCheckboxOn](#trustedformwidget.setcheckboxrequired-method) | Stores current state of checkbox (enabled/disabled) |
 | [isCheckboxRequired](#trustedformwidget.setcheckboxrequired-method) | Display/ hide the optional consent checkbox in the widget. |
 | [isSubmitEnabled](#trustedformwidget.setsubmitenabled-method) | Enable/ disable the Submit button in the widget. |
@@ -218,7 +222,7 @@ Screenshots are taken automatically:
 
 ### TrustedFormWidget.initialize Method
 
-`TrustedFormWidget.initialize` is used to assign a certificate object to TrustedFormWidget. Consent Text that is shown on widget is stored in Certificate object.
+`TrustedFormWidget.initialize` is used to assign a certificate object to TrustedFormWidget. Consent Text that is shown on widget is stored in Certificate object. If the Composable TrustedFormWidget is used, the certificate passed to the widget will automatically initialize the widget with the appropriate Consent Text.
 
 ### TrustedFormWidget.setCheckboxRequired Method
 
@@ -386,7 +390,7 @@ Another way to customize widget is to use widget class properties in code.
 ```
 
 ## Jetpack Compose Trusted Form Widget Customization
-Another way to customize widget is to use widget class properties in code.
+In order to customize the TrustedFormWidget composable widget call the customization parameters within the initialization of the composable.
 
 ```         
     TrustedFormWidget(
