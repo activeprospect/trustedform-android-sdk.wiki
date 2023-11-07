@@ -390,7 +390,7 @@ Another way to customize widget is to use widget class properties in code.
 ```
 
 ## Jetpack Compose Trusted Form Widget Customization
-In order to customize the TrustedFormWidget composable widget call the customization parameters within the initialization of the composable.
+In order to customize the Composable TrustedFormWidget call the customization parameters within the initialization of the composable.
 
 ```         
     TrustedFormWidget(
