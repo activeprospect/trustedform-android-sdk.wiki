@@ -75,7 +75,7 @@ dependencies {
 ## Configuring TrustedForm Mobile SDK
 The TrustedForm Mobile SDK has to be initialized properly before you can use its functionalities. 
 
-### Version >= 0.4.0
+### trusted-form Version >= 0.4.0 || trusted-form-compose Version >= 0.2.20
 To configure the SDK use the `configure(appId, apiUrl, certUrl, accessToken, application)` method:
 ```
 TrustedForm.configure(
@@ -87,7 +87,7 @@ TrustedForm.configure(
         )
 ```
 
-### Version <= 0.3.1
+### trusted-form Version <= 0.3.1
 To configure the SDK use the `configure(appId, accessToken, application)` method:
 ```
 TrustedForm.configure(BuildConfig.APPLICATION_ID, accessToken, application)
