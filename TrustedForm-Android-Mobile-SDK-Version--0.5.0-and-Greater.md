@@ -1,9 +1,17 @@
+# TrustedForm Certify Mobile SDK - Quick Start Guide
 
-# TrustedForm Android Mobile SDK - Quick Start Guide
+The TrustedForm Certify Mobile SDK is designed to provide documentation of lead generation events that can be used to show evidence of prior express written consent given by consumers who desire to receive marketing communications. Following the instructions below will create a TrustedForm certificate that can be retained for your own records and/or distributed to lead buyers. The example code provided is a template to help you get started. It should be adapted to align with the specific requirements for your business and setup of your mobile application.
+
+The Android version supports Jetpack Compose, offering seamless integration for lead publishers to certify leads generated from their mobile applications.
+
+After you have created certificates, use TrustedForm Retain to access and store it in your ActiveProspect account.
+
+---
 
 ## Installation
 
 ### 1. GitHub Package Registry Setup
+
 Add the GitHub Package Registry to your project's root `build.gradle`:
 
 ```groovy
@@ -23,27 +31,25 @@ allprojects {
 ```
 
 ### 2. Generate a Personal Access Token
-1. Go to **GitHub Settings → Developer Settings → Personal Access Tokens**.
-2. Generate a new token with `read:packages` scope.
-3. Save the token securely.
+	1.	Go to GitHub Settings → Developer Settings → Personal Access Tokens.
+	2.	Generate a new token with read:packages scope.
+	3.	Save the token securely.
 
-### 3. Update Application Module's `build.gradle`
-Add the TrustedForm SDK dependency to your app's `build.gradle`:
+### 3. Add the SDK Dependency
 
-```groovy
+Update your app’s build.gradle to include the TrustedForm SDK dependency:
+
 dependencies {
-    implementation "com.activeprospect.trusted-form-compose:0.3.0-SNAPSHOT"
+    implementation "com.activeprospect.trusted-form:0.5.0"
 }
-```
-
----
 
 ## Implementation
 
-### 4. Configure TrustedForm SDK
-Create an `Application` class and configure TrustedForm:
+### 1. Initialize the SDK
 
-```kotlin
+Create an Application class and configure TrustedForm:
+
+```groovy
 class YourApplication : Application() {
     override fun onCreate() {
         super.onCreate()
@@ -59,8 +65,11 @@ class YourApplication : Application() {
 }
 ```
 
-### 5. Create a Certificate
-```kotlin
+### 2. Create and Track Certificates
+
+Create a TrustedForm certificate and start tracking user interactions:
+
+```groovy
 TrustedForm.default.createCertificate { result ->
     when (result) {
         is TrustedResource.Success -> {
@@ -75,13 +84,12 @@ TrustedForm.default.createCertificate { result ->
 }
 ```
 
-### 6. Initialize Form Tracking
-When your form `activity`/`fragment` is created:
+### 3. Integrate certificate creation and tracking in your activity:
 
-```kotlin
+```groovy
 class YourFormActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        super.onCreate()
         
         // Start tracking when certificate is created
         TrustedForm.default.createCertificate { result ->
@@ -101,25 +109,13 @@ class YourFormActivity : ComponentActivity() {
 }
 ```
 
-### 7. Mark Sensitive Fields
-For fields containing sensitive information (e.g., SSN, credit card numbers):
+### 4. Add Consent Tags Using TF Element Roles
 
-```kotlin
-@Composable
-fun SensitiveTextField(value: String, onValueChange: (String) -> Unit) {
-    TextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = Modifier.sensitive()
-    )
-}
-```
+Use TFElementRole to assign specific roles to form elements for tracking consent information.
 
----
+Example form implementation:
 
-## Full Form Example with TrustedFormModifiers
-
-```kotlin
+```groovy
 @Composable
 fun TrustedFormExample(
     name: MutableState<TextFieldValue>,
@@ -168,7 +164,6 @@ fun TrustedFormExample(
         )
 
         // Submit Button
-        // Note: Using Box instead of Button due to onClick handler conflicts
         Box(
             modifier = Modifier
                 .trustedFormButtonRole(
@@ -192,131 +187,39 @@ fun TrustedFormExample(
 }
 ```
 
-**Important Note**: When using `trustedFormButtonRole`, you must use a `Box` instead of a `Button` component. This is because the TrustedForm modifier provides its own `onClick` handler that conflicts with the `Button` component's native `onClick`. The `Box` approach ensures proper tracking of button interactions while maintaining the desired functionality.
+### 5. Mark Sensitive Fields
 
----
+Mark fields containing sensitive information to ensure they are masked in screenshots:
 
-## TrustedForm Modifiers Implementation Documentation
+```groovy
+@Composable
+fun SensitiveTextField(value: String, onValueChange: (String) -> Unit) {
+    TextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = Modifier.sensitive()
+    )
+}
+```
 
-### **Base Modifier: `trustedFormRole`**
+### 6. Stop Tracking When Forms Are Submitted or Dismissed
 
-Establishes TrustedForm role tracking for any UI element. Initializes tracking and handles the element's first appearance.
+Ensure tracking stops after form submission or dismissal to release resources:
 
-- **Parameters**:
-  - `role`: `TFElementRole` defining the element's purpose in form tracking.
-  - `onAppear`: Callback triggered when the element first appears (optional).
+```groovy
+override fun onDestroy() {
+    super.onDestroy()
+    certificate?.let { cert ->
+        TrustedForm.default.stopTracking(cert, this)
+    }
+}
+```
 
-- **Usage**:
-  ```kotlin
-  Modifier.trustedFormRole(role = TFElementRole.Submit("submit-button"))
-  ```
-
----
-
-### **Label Modifier: `trustedFormLabelRole`**
-
-Tracks changes in labels or text elements. Handles text changes and consent language processing.
-
-- **Parameters**:
-  - `role`: `TFElementRole` defining the label's purpose.
-  - `text`: The text content to be tracked.
-
-- **Usage**:
-  ```kotlin
-  Modifier.trustedFormLabelRole(
-      role = TFElementRole.ConsentLanguage("consent-text"),
-      text = "I agree to the terms and conditions"
-  )
-  ```
-
----
-
-### **TextField Modifier: `trustedFormTextFieldRole`**
-
-Tracks text input changes and field interactions for text fields.
-
-- **Parameters**:
-  - `role`: `TFElementRole` defining the text field's purpose.
-  - `textState`: MutableState holding the text value.
-
-- **Usage**:
-  ```kotlin
-  Modifier.trustedFormTextFieldRole(
-      role = TFElementRole.Input("name-field"),
-      textState = nameState
-  )
-  ```
-
----
-
-### **Toggle Modifier: `trustedFormToggleRole`**
-
-Tracks state changes and interactions for toggle elements like checkboxes or switches.
-
-- **Parameters**:
-  - `role`: `TFElementRole` defining the toggle's purpose.
-  - `isChecked`: MutableState holding the toggle's state.
-
-- **Usage**:
-  ```kotlin
-  Modifier.trustedFormToggleRole(
-      role = TFElementRole.Toggle("terms-checkbox"),
-      isChecked = isAgreed
-  )
-  ```
-
----
-
-### **Button Modifier: `trustedFormButtonRole`**
-
-Tracks button taps, coordinates, and focus changes.
-
-- **Parameters**:
-  - `role`: `TFElementRole` defining the button's purpose.
-  - `title`: Display text of the button.
-  - `onClick`: Callback for button tap action.
-
-- **Usage**:
-  ```kotlin
-  Modifier.trustedFormButtonRole(
-      role = TFElementRole.Submit("submit-button"),
-      title = "Submit"
-  ) {
-      // Handle click
-  }
-  ```
-
----
-
-### **Consent Text Modifier: `consentTextRole`**
-
-Tracks consent text elements, caches content, and handles change detection.
-
-- **Parameters**:
-  - `role`: `TFElementRole` defining the consent text's purpose.
-  - `text`: The consent text content to be tracked.
-
-- **Usage**:
-  ```kotlin
-  Modifier.consentTextRole(
-      role = TFElementRole.ConsentLanguage("consent-text"),
-      text = "I agree to the terms and conditions"
-  )
-  ```
-
----
-
-### **Sensitive Data Modifier: `sensitive`**
-
-Marks UI elements as sensitive, ensuring they are masked in screenshots.
-
-- **Purpose**: Tracks the position and size of the UI element for masking.
-
-- **Usage**:
-  ```kotlin
-  TextField(
-      value = password,
-      onValueChange = { password = it },
-      modifier = Modifier.sensitive()
-  )
-  ```
+## Best Practices
+	1.	Always start tracking before displaying forms.
+	2.	Stop tracking when forms are submitted or dismissed.
+	3.	Use appropriate element roles for different form components.
+	4.	Mark sensitive fields appropriately.
+	5.	Maintain unique submission IDs for different forms.
+	6.	Handle errors gracefully.
+	7.	Clean up resources when forms are dismissed.
