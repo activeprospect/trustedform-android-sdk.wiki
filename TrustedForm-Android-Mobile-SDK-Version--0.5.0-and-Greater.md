@@ -20,7 +20,7 @@ allprojects {
         // ... other repositories
         maven {
             name = "GitHubPackages"
-            url = uri("https://maven.pkg.github.com/activeprospect/trustedform-android")
+            url = uri("https://maven.pkg.github.com/activeprospect/trustedform-android-sdk")
             credentials {
                 username = project.findProperty("GITHUB_USERNAME") ?: System.getenv("GITHUB_USERNAME")
                 password = project.findProperty("GITHUB_TOKEN") ?: System.getenv("GITHUB_TOKEN")
@@ -40,7 +40,7 @@ allprojects {
 Update your app’s build.gradle to include the TrustedForm SDK dependency:
 
 dependencies {
-    implementation "com.activeprospect.trusted-form:0.5.0"
+    implementation "active-prospect:trusted-form:0.5.0"
 }
 
 ## Implementation
