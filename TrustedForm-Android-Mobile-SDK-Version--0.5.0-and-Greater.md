@@ -38,11 +38,11 @@ allprojects {
 ### 3. Add the SDK Dependency
 
 Update your app’s build.gradle to include the TrustedForm SDK dependency:
-
+```
 dependencies {
     implementation "active-prospect:trusted-form:0.5.0"
 }
-
+```
 ## Implementation
 
 ### 1. Initialize the SDK
