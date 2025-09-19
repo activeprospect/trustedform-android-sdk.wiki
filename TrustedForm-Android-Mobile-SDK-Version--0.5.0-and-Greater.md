@@ -762,17 +762,6 @@ class TrustedFormFragment : Fragment() {
    - Ensure no other tracking session is interfering
    - Check for memory pressure or system resource issues
 
-### Debug Logging
-
-Enable debug logging to troubleshoot issues:
-
-```kotlin
-// Add to your Application class
-if (BuildConfig.DEBUG) {
-    Timber.plant(Timber.DebugTree())
-}
-```
-
 ---
 
 ## API Reference
@@ -847,9 +836,3 @@ Modifier.consentTextRole(role: TFElementRole)
 // Sensitive field masking
 Modifier.sensitive()
 ```
-
----
-
-## Support
-
-For additional support and documentation, visit the [TrustedForm Developer Portal](https://developer.trustedform.com) or contact ActiveProspect support.
