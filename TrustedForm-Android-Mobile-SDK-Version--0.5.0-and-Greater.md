@@ -416,6 +416,7 @@ certificate?.let { cert ->
 - When tracking starts (`startTracking()`)
 - When tracking stops (`stopTracking()`)
 - When manually triggered (`addScreenshotTo()`)
+- When submit buttons are tapped (buttons with `TFElementRole.Submit`)
 
 **Screenshot Process:**
 1. **Capture**: Screenshot is taken of the current activity view
