@@ -229,7 +229,7 @@ class YourFormFragment : Fragment() {
 
     override fun onDestroyView() {
         super.onDestroyView()
-        // Stop tracking when fragment view is destroyed
+        // Stop tracking when single form is complete
         currentCertificate?.let { cert ->
             TrustedForm.default.stopTracking(cert, requireActivity())
         }
@@ -242,6 +242,12 @@ class YourFormFragment : Fragment() {
 - ComposeView is available for `setContent`
 - Activity context is valid for `requireActivity()`
 - Better lifecycle management for Compose UI
+
+**Tracking Lifecycle Considerations:**
+- **Single Form**: Stop tracking in `onDestroyView()` when form is complete
+- **Multi-Page Form**: Keep tracking across pages, only stop when form is submitted or abandoned
+- **Only one tracking session** can be active at a time
+- **Tracking persists** across Fragment navigation within the same Activity
 
 ### 4. Add Consent Tags Using TF Element Roles
 
@@ -651,9 +657,11 @@ class TrustedFormFragment : Fragment() {
 
 **Key Points for Fragment Implementation:**
 - Use `onViewCreated` instead of `onCreate` for certificate creation
-- Use `onDestroyView` instead of `onDestroy` for cleanup
+- **Single Form**: Stop tracking in `onDestroyView()` when form is complete
+- **Multi-Page Form**: Keep tracking across pages, only stop when form is submitted
 - Ensure ComposeView is available before calling `setContent`
 - Always call `requireActivity()` for the Activity context
+- **Only one tracking session** can be active at a time
 
 ---
 
