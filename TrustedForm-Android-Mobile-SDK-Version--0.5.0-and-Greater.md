@@ -2,7 +2,7 @@
 
 The TrustedForm Certify Mobile SDK is designed to provide documentation of lead generation events that can be used to show evidence of prior express written consent given by consumers who desire to receive marketing communications. Following the instructions below will create a TrustedForm certificate that can be retained for your own records and/or distributed to lead buyers. The example code provided is a template to help you get started. It should be adapted to align with the specific requirements for your business and setup of your mobile application.
 
-The Android version supports Jetpack Compose, offering seamless integration for lead publishers to certify leads generated from their mobile applications.
+The Android version supports Jetpack Compose, offering seamless integration for lead publishers to certify leads generated from their mobile applications. React Native apps are supported through a thin native bridge over the same SDK — see [React Native Integration](#react-native-integration).
 
 After you have created certificates, use TrustedForm Retain to access and store it in your ActiveProspect account.
 
@@ -12,7 +12,7 @@ After you have created certificates, use TrustedForm Retain to access and store 
 
 ### 1. GitHub Package Registry Setup
 
-Add the GitHub Package Registry to your project's root `build.gradle`:
+Add the GitHub Package Registry to your project's root `build.gradle` (for React Native, this is `android/build.gradle`):
 
 ```groovy
 allprojects {
@@ -42,6 +42,23 @@ Update your app's build.gradle to include the TrustedForm SDK dependency:
 ```groovy
 dependencies {
     implementation "active-prospect:trusted-form:0.5.0"
+}
+```
+
+**React Native apps** (`android/app/build.gradle`) also need:
+
+```groovy
+android {
+    defaultConfig {
+        minSdkVersion 26   // SDK minimum
+    }
+}
+
+dependencies {
+    implementation "active-prospect:trusted-form:0.5.0"
+    // The SDK POM lists Compose artifacts without explicit versions
+    implementation platform("androidx.compose:compose-bom:2023.10.00")
+    implementation "androidx.appcompat:appcompat:1.4.1"
 }
 ```
 
@@ -141,6 +158,7 @@ class YourApplication : Application() {
 - The SDK will throw `TrustedFormNotConfiguredException` if accessed before configuration
 - Configuration is typically done once in your Application class
 - All parameters are required and must be valid for the SDK to function properly
+- **React Native**: configure from JS instead, via the bridge module (see [React Native Integration](#react-native-integration))
 
 ### 2. Create and Track Certificates
 
@@ -266,6 +284,8 @@ The SDK provides several element roles for different types of form elements:
 - **`ConsentTrackedField`** - For descriptive fields
 - **`Submit`** - For submit buttons
 
+Roles are applied with Compose modifiers (below) or, for native/React Native views, with `View.setTrustedFormRole(role)`.
+
 #### Example Form Implementation
 
 ```kotlin
@@ -375,6 +395,7 @@ fun SensitiveTextField(
 ```
 
 **Example usage:**
+
 ```kotlin
 // Credit Card Field
 TextField(
@@ -392,6 +413,8 @@ TextField(
         )
 )
 ```
+
+For native/React Native views, set `view.isSensitive = true` **before** `setTrustedFormRole(...)`.
 
 ### 6. Add Screenshots to Certificates
 
@@ -434,6 +457,7 @@ certificate?.let { cert ->
 - Local storage cleanup after successful upload
 
 **Manual Screenshot Capture:**
+
 ```kotlin
 // Capture screenshot on specific user action
 fun onFormFieldChanged() {
@@ -672,15 +696,740 @@ class TrustedFormFragment : Fragment() {
 
 ---
 
+## React Native Integration
+
+React Native apps use the same Android SDK. Because RN renders native Android views (not Compose), you tag elements with `View.setTrustedFormRole(role)` instead of Compose modifiers, and expose the certificate lifecycle to JS through a native module.
+
+You need three pieces:
+
+1. **A native module** (`TrustedFormModule`) — configure, create certificate, start/stop tracking, submit.
+2. **View managers** — one per roled element (text field, toggle, consent text, submit button).
+3. **A TypeScript surface** — wraps the module and the native components.
+
+Copy the files below into `android/app/src/main/java/<your-package>/trustedform/`.
+
+### 1. Native Module
+
+```kotlin
+package com.yourapp.trustedform
+
+import android.app.Application
+import com.activeprospect.trustedform.sdk.api.TrustedForm
+import com.activeprospect.trustedform.sdk.api.model.Certificate
+import com.activeprospect.trustedform.sdk.api.model.TrustedResource
+import com.facebook.react.bridge.Promise
+import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.bridge.ReactContextBaseJavaModule
+import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.bridge.ReadableMap
+import com.facebook.react.bridge.UiThreadUtil
+
+class TrustedFormModule(
+  private val reactContext: ReactApplicationContext,
+) : ReactContextBaseJavaModule(reactContext) {
+
+  // Certificates stay native; JS only ever holds the id.
+  private val certificates = mutableMapOf<String, Certificate>()
+
+  override fun getName(): String = NAME
+
+  @ReactMethod
+  fun configure(config: ReadableMap) {
+    TrustedForm.configure(
+      appId = config.getString("appId") ?: "",
+      apiUrl = config.getString("apiUrl") ?: "",
+      certUrl = config.getString("certUrl") ?: "",
+      accessToken = config.getString("accessToken") ?: "",
+      application = reactContext.applicationContext as Application,
+    )
+  }
+
+  @ReactMethod
+  fun createCertificate(promise: Promise) {
+    TrustedForm.default.createCertificate { result ->
+      UiThreadUtil.runOnUiThread {
+        when (result) {
+          is TrustedResource.Success -> {
+            certificates[result.data.id] = result.data
+            promise.resolve(result.data.id)
+          }
+          is TrustedResource.Error -> promise.reject(
+            "CERTIFICATE_ERROR",
+            result.error.message ?: "Failed to create certificate",
+          )
+        }
+      }
+    }
+  }
+
+  @ReactMethod
+  fun startTracking(certificateId: String, promise: Promise) {
+    val activity = reactContext.currentActivity
+      ?: return promise.reject("NO_ACTIVITY", "No foreground activity available for tracking")
+    val cert = certificates[certificateId]
+      ?: return promise.reject("NO_CERTIFICATE", "Create a certificate first")
+
+    UiThreadUtil.runOnUiThread {
+      TrustedForm.default.startTracking(cert, activity)
+      promise.resolve(true)
+    }
+  }
+
+  @ReactMethod
+  fun stopTracking(certificateId: String, promise: Promise) {
+    val activity = reactContext.currentActivity
+      ?: return promise.reject("NO_ACTIVITY", "No foreground activity available for tracking")
+    val cert = certificates[certificateId]
+      ?: return promise.reject("NO_CERTIFICATE", "Create a certificate first")
+
+    UiThreadUtil.runOnUiThread {
+      TrustedForm.default.stopTracking(cert, activity)
+      promise.resolve(true)
+    }
+  }
+
+  @ReactMethod
+  fun submitForm(certificateId: String, submissionId: String, promise: Promise) {
+    val cert = certificates[certificateId]
+      ?: return promise.reject("NO_CERTIFICATE", "Create a certificate first")
+
+    UiThreadUtil.runOnUiThread {
+      TrustedForm.default.submitForm(submissionId = submissionId)
+      promise.resolve(true)
+    }
+  }
+
+  /**
+   * Programmatic toggle tracking for a consent input that is NOT a native
+   * TrustedFormToggle view (e.g. an RN-drawn Switch).
+   */
+  @ReactMethod
+  fun trackToggleInput(options: ReadableMap, promise: Promise) {
+    val submissionId = options.getString("submissionId")
+      ?: return promise.reject("NO_SUBMISSION_ID", "submissionId is required")
+
+    UiThreadUtil.runOnUiThread {
+      TrustedForm.default.trackToggleInput(
+        submissionId = submissionId,
+        label = options.getString("label") ?: "",
+        isOn = options.hasKey("isOn") && options.getBoolean("isOn"),
+        roleType = options.getString("roleType") ?: "consentOptedAdvertiserInput",
+        index = if (options.hasKey("index") && !options.isNull("index")) options.getInt("index") else null,
+      )
+      promise.resolve(true)
+    }
+  }
+
+  companion object {
+    const val NAME = "TrustedFormModule"
+  }
+}
+```
+
+### 2. Text Field
+
+```kotlin
+package com.yourapp.trustedform
+
+import androidx.appcompat.widget.AppCompatEditText
+import com.activeprospect.trustedform.sdk.api.extensions.isSensitive
+import com.activeprospect.trustedform.sdk.api.model.TFElementRole
+import com.activeprospect.trustedform.sdk.api.setTrustedFormRole
+import com.facebook.react.uimanager.ThemedReactContext
+
+class TrustedFormTextFieldView(
+  reactContext: ThemedReactContext,
+) : AppCompatEditText(reactContext) {
+  var tfSubmissionId: String? = null
+  var tfLabel: String = ""
+  var tfSensitive: Boolean = false
+
+  fun updateTrustedFormRole() {
+    val submissionId = tfSubmissionId ?: return
+    if (tfLabel.isBlank()) return
+
+    // Flag sensitivity first so the SDK redacts the value it reads on registration.
+    isSensitive = tfSensitive
+    setTrustedFormRole(
+      TFElementRole.ConsentTrackedText(submissionId = submissionId, label = tfLabel),
+    )
+  }
+}
+```
+
+```kotlin
+package com.yourapp.trustedform
+
+import com.facebook.react.uimanager.SimpleViewManager
+import com.facebook.react.uimanager.ThemedReactContext
+import com.facebook.react.uimanager.annotations.ReactProp
+
+class TrustedFormTextFieldManager : SimpleViewManager<TrustedFormTextFieldView>() {
+  override fun getName(): String = REACT_CLASS
+
+  override fun createViewInstance(reactContext: ThemedReactContext) =
+    TrustedFormTextFieldView(reactContext).apply {
+      setPadding(24, 24, 24, 24)
+      setBackgroundResource(android.R.drawable.edit_text)
+    }
+
+  @ReactProp(name = "submissionId")
+  fun setSubmissionId(view: TrustedFormTextFieldView, submissionId: String?) {
+    view.tfSubmissionId = submissionId
+  }
+
+  @ReactProp(name = "label")
+  fun setLabel(view: TrustedFormTextFieldView, label: String?) {
+    view.tfLabel = label ?: ""
+  }
+
+  @ReactProp(name = "placeholder")
+  fun setPlaceholder(view: TrustedFormTextFieldView, placeholder: String?) {
+    view.hint = placeholder
+  }
+
+  @ReactProp(name = "multiline", defaultBoolean = false)
+  fun setMultiline(view: TrustedFormTextFieldView, multiline: Boolean) {
+    view.isSingleLine = !multiline
+    if (multiline) {
+      view.minLines = 3
+      view.maxLines = 6
+    }
+  }
+
+  @ReactProp(name = "sensitive", defaultBoolean = false)
+  fun setSensitive(view: TrustedFormTextFieldView, sensitive: Boolean) {
+    view.tfSensitive = sensitive
+  }
+
+  // Props arrive one at a time; apply the role once the batch is complete.
+  override fun onAfterUpdateTransaction(view: TrustedFormTextFieldView) {
+    super.onAfterUpdateTransaction(view)
+    view.updateTrustedFormRole()
+  }
+
+  companion object {
+    const val REACT_CLASS = "TrustedFormTextField"
+  }
+}
+```
+
+### 3. Toggle (checkbox / switch)
+
+```kotlin
+package com.yourapp.trustedform
+
+import androidx.appcompat.widget.AppCompatCheckBox
+import com.activeprospect.trustedform.sdk.api.extensions.isSensitive
+import com.activeprospect.trustedform.sdk.api.model.TFElementRole
+import com.activeprospect.trustedform.sdk.api.setTrustedFormRole
+import com.facebook.react.uimanager.ThemedReactContext
+
+class TrustedFormToggleView(
+  reactContext: ThemedReactContext,
+) : AppCompatCheckBox(reactContext) {
+  var tfSubmissionId: String? = null
+  var tfLabel: String = ""
+  var tfRoleType: String = "consentOptedAdvertiserInput"
+  var tfIndex: Int = 0
+  var tfSensitive: Boolean = false
+
+  fun updateTrustedFormRole() {
+    val submissionId = tfSubmissionId ?: return
+    if (tfLabel.isBlank()) return
+
+    val role = when (tfRoleType) {
+      "consentTrackedInput" ->
+        TFElementRole.ConsentTrackedInput(submissionId, tfLabel, tfIndex)
+      "consentLanguageInput" ->
+        TFElementRole.ConsentLanguageInput(submissionId, tfLabel, tfIndex)
+      else ->
+        TFElementRole.ConsentOptedAdvertiserInput(submissionId, tfLabel, tfIndex)
+    }
+
+    isSensitive = tfSensitive
+    // The SDK wraps the checked-change listener; the checkbox still toggles natively.
+    setTrustedFormRole(role)
+  }
+}
+```
+
+```kotlin
+package com.yourapp.trustedform
+
+import com.facebook.react.uimanager.SimpleViewManager
+import com.facebook.react.uimanager.ThemedReactContext
+import com.facebook.react.uimanager.annotations.ReactProp
+
+class TrustedFormToggleManager : SimpleViewManager<TrustedFormToggleView>() {
+  override fun getName(): String = REACT_CLASS
+
+  override fun createViewInstance(reactContext: ThemedReactContext) =
+    TrustedFormToggleView(reactContext)
+
+  @ReactProp(name = "submissionId")
+  fun setSubmissionId(view: TrustedFormToggleView, submissionId: String?) {
+    view.tfSubmissionId = submissionId
+  }
+
+  @ReactProp(name = "label")
+  fun setLabel(view: TrustedFormToggleView, label: String?) {
+    view.tfLabel = label ?: ""
+  }
+
+  @ReactProp(name = "roleType")
+  fun setRoleType(view: TrustedFormToggleView, roleType: String?) {
+    view.tfRoleType = roleType ?: "consentOptedAdvertiserInput"
+  }
+
+  @ReactProp(name = "index", defaultInt = 0)
+  fun setIndex(view: TrustedFormToggleView, index: Int) {
+    view.tfIndex = index
+  }
+
+  @ReactProp(name = "sensitive", defaultBoolean = false)
+  fun setSensitive(view: TrustedFormToggleView, sensitive: Boolean) {
+    view.tfSensitive = sensitive
+  }
+
+  override fun onAfterUpdateTransaction(view: TrustedFormToggleView) {
+    super.onAfterUpdateTransaction(view)
+    view.updateTrustedFormRole()
+  }
+
+  companion object {
+    const val REACT_CLASS = "TrustedFormToggle"
+  }
+}
+```
+
+### 4. Consent Text
+
+```kotlin
+package com.yourapp.trustedform
+
+import androidx.appcompat.widget.AppCompatTextView
+import com.activeprospect.trustedform.sdk.api.extensions.isSensitive
+import com.activeprospect.trustedform.sdk.api.model.TFElementRole
+import com.activeprospect.trustedform.sdk.api.setTrustedFormRole
+import com.facebook.react.uimanager.ThemedReactContext
+
+class TrustedFormConsentTextView(
+  reactContext: ThemedReactContext,
+) : AppCompatTextView(reactContext) {
+  var tfSubmissionId: String? = null
+  var tfRoleType: String = "consentLanguage"
+  var tfLabel: String = ""
+  var tfIndex: Int = 0
+  var tfSensitive: Boolean = false
+
+  fun updateTrustedFormRole() {
+    val submissionId = tfSubmissionId ?: return
+
+    val role = when (tfRoleType) {
+      "consentTrackedText" -> TFElementRole.ConsentTrackedText(submissionId, tfLabel)
+      "consentTrackedField" -> TFElementRole.ConsentTrackedField(submissionId, tfIndex)
+      "consentOptedAdvertiserName" -> TFElementRole.ConsentOptedAdvertiserName(submissionId, tfIndex)
+      else -> TFElementRole.ConsentLanguage(submissionId)
+    }
+
+    isSensitive = tfSensitive
+    setTrustedFormRole(role)
+  }
+}
+```
+
+```kotlin
+package com.yourapp.trustedform
+
+import com.facebook.react.uimanager.SimpleViewManager
+import com.facebook.react.uimanager.ThemedReactContext
+import com.facebook.react.uimanager.annotations.ReactProp
+
+class TrustedFormConsentTextManager : SimpleViewManager<TrustedFormConsentTextView>() {
+  override fun getName(): String = REACT_CLASS
+
+  override fun createViewInstance(reactContext: ThemedReactContext) =
+    TrustedFormConsentTextView(reactContext)
+
+  @ReactProp(name = "submissionId")
+  fun setSubmissionId(view: TrustedFormConsentTextView, submissionId: String?) {
+    view.tfSubmissionId = submissionId
+  }
+
+  @ReactProp(name = "text")
+  fun setText(view: TrustedFormConsentTextView, text: String?) {
+    view.text = text
+  }
+
+  @ReactProp(name = "roleType")
+  fun setRoleType(view: TrustedFormConsentTextView, roleType: String?) {
+    view.tfRoleType = roleType ?: "consentLanguage"
+  }
+
+  @ReactProp(name = "label")
+  fun setLabel(view: TrustedFormConsentTextView, label: String?) {
+    view.tfLabel = label ?: ""
+  }
+
+  @ReactProp(name = "index", defaultInt = 0)
+  fun setIndex(view: TrustedFormConsentTextView, index: Int) {
+    view.tfIndex = index
+  }
+
+  @ReactProp(name = "sensitive", defaultBoolean = false)
+  fun setSensitive(view: TrustedFormConsentTextView, sensitive: Boolean) {
+    view.tfSensitive = sensitive
+  }
+
+  override fun onAfterUpdateTransaction(view: TrustedFormConsentTextView) {
+    super.onAfterUpdateTransaction(view)
+    view.updateTrustedFormRole()
+  }
+
+  companion object {
+    const val REACT_CLASS = "TrustedFormConsentText"
+  }
+}
+```
+
+### 5. Submit Button
+
+The SDK owns the click listener on a `Submit` role, so pass your press handler through the `onClick` parameter of `setTrustedFormRole` and forward it to JS as an event.
+
+```kotlin
+package com.yourapp.trustedform
+
+import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.WritableMap
+import com.facebook.react.uimanager.events.Event
+
+class SubmitPressEvent(surfaceId: Int, viewTag: Int) : Event<SubmitPressEvent>(surfaceId, viewTag) {
+  override fun getEventName(): String = EVENT_NAME
+  override fun getEventData(): WritableMap = Arguments.createMap()
+
+  companion object {
+    const val EVENT_NAME = "topSubmit"
+  }
+}
+```
+
+```kotlin
+package com.yourapp.trustedform
+
+import androidx.appcompat.widget.AppCompatButton
+import com.activeprospect.trustedform.sdk.api.extensions.isSensitive
+import com.activeprospect.trustedform.sdk.api.model.TFElementRole
+import com.activeprospect.trustedform.sdk.api.setTrustedFormRole
+import com.facebook.react.uimanager.ThemedReactContext
+import com.facebook.react.uimanager.UIManagerHelper
+
+class TrustedFormSubmitButtonView(
+  private val reactContext: ThemedReactContext,
+) : AppCompatButton(reactContext) {
+  var tfSubmissionId: String? = null
+  var tfLabel: String = "Submit"
+  var tfSensitive: Boolean = false
+
+  fun updateTrustedFormRole() {
+    val submissionId = tfSubmissionId ?: return
+    isSensitive = tfSensitive
+    // The SDK records the submit tap (value + coordinates), then invokes this callback.
+    setTrustedFormRole(
+      TFElementRole.Submit(submissionId = submissionId, label = tfLabel),
+    ) {
+      emitSubmitEvent()
+    }
+  }
+
+  private fun emitSubmitEvent() {
+    val dispatcher = UIManagerHelper.getEventDispatcherForReactTag(reactContext, id) ?: return
+    dispatcher.dispatchEvent(SubmitPressEvent(UIManagerHelper.getSurfaceId(this), id))
+  }
+}
+```
+
+```kotlin
+package com.yourapp.trustedform
+
+import com.facebook.react.uimanager.SimpleViewManager
+import com.facebook.react.uimanager.ThemedReactContext
+import com.facebook.react.uimanager.annotations.ReactProp
+
+class TrustedFormSubmitButtonManager : SimpleViewManager<TrustedFormSubmitButtonView>() {
+  override fun getName(): String = REACT_CLASS
+
+  override fun createViewInstance(reactContext: ThemedReactContext) =
+    TrustedFormSubmitButtonView(reactContext).apply {
+      isClickable = true
+      isFocusable = true
+    }
+
+  @ReactProp(name = "submissionId")
+  fun setSubmissionId(view: TrustedFormSubmitButtonView, submissionId: String?) {
+    view.tfSubmissionId = submissionId
+  }
+
+  @ReactProp(name = "label")
+  fun setLabel(view: TrustedFormSubmitButtonView, label: String?) {
+    view.tfLabel = label ?: "Submit"
+  }
+
+  @ReactProp(name = "title")
+  fun setTitle(view: TrustedFormSubmitButtonView, title: String?) {
+    view.text = title ?: "Submit"
+  }
+
+  @ReactProp(name = "sensitive", defaultBoolean = false)
+  fun setSensitive(view: TrustedFormSubmitButtonView, sensitive: Boolean) {
+    view.tfSensitive = sensitive
+  }
+
+  override fun onAfterUpdateTransaction(view: TrustedFormSubmitButtonView) {
+    super.onAfterUpdateTransaction(view)
+    view.updateTrustedFormRole()
+  }
+
+  override fun getExportedCustomDirectEventTypeConstants(): Map<String, Any> =
+    mapOf(SubmitPressEvent.EVENT_NAME to mapOf("registrationName" to "onSubmit"))
+
+  companion object {
+    const val REACT_CLASS = "TrustedFormSubmitButton"
+  }
+}
+```
+
+### 6. Register the Package
+
+```kotlin
+package com.yourapp.trustedform
+
+import com.facebook.react.ReactPackage
+import com.facebook.react.bridge.NativeModule
+import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.uimanager.ViewManager
+
+class TrustedFormPackage : ReactPackage {
+  override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> =
+    listOf(TrustedFormModule(reactContext))
+
+  override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> =
+    listOf(
+      TrustedFormSubmitButtonManager(),
+      TrustedFormTextFieldManager(),
+      TrustedFormToggleManager(),
+      TrustedFormConsentTextManager(),
+    )
+}
+```
+
+Add it in `MainApplication.kt`:
+
+```kotlin
+override val reactHost: ReactHost by lazy {
+  getDefaultReactHost(
+    context = applicationContext,
+    packageList = PackageList(this).packages.apply {
+      add(com.yourapp.trustedform.TrustedFormPackage())
+    },
+  )
+}
+```
+
+### 7. TypeScript Surface
+
+`src/trustedform/index.ts`:
+
+```typescript
+import {
+  NativeModules,
+  NativeSyntheticEvent,
+  requireNativeComponent,
+  ViewStyle,
+} from 'react-native';
+
+const {TrustedFormModule} = NativeModules;
+
+export type TrustedFormConfig = {
+  appId: string;
+  apiUrl: string;
+  certUrl: string;
+  accessToken: string;
+};
+
+export type TrackToggleInputOptions = {
+  submissionId: string;
+  label: string;
+  isOn: boolean;
+  roleType?: 'consentOptedAdvertiserInput' | 'consentTrackedInput';
+  index?: number;
+};
+
+export const TrustedForm = {
+  configure: (config: TrustedFormConfig) => TrustedFormModule.configure(config),
+  createCertificate: (): Promise<string> => TrustedFormModule.createCertificate(),
+  startTracking: (certificateId: string): Promise<boolean> =>
+    TrustedFormModule.startTracking(certificateId),
+  stopTracking: (certificateId: string): Promise<boolean> =>
+    TrustedFormModule.stopTracking(certificateId),
+  submitForm: (certificateId: string, submissionId: string): Promise<boolean> =>
+    TrustedFormModule.submitForm(certificateId, submissionId),
+  /** For consent toggles drawn by RN rather than by TrustedFormToggle. */
+  trackToggleInput: (options: TrackToggleInputOptions): Promise<boolean> =>
+    TrustedFormModule.trackToggleInput(options),
+};
+
+type NativeFieldProps = {
+  submissionId: string;
+  label: string;
+  style?: ViewStyle;
+};
+
+type TextFieldProps = NativeFieldProps & {
+  placeholder?: string;
+  multiline?: boolean;
+  sensitive?: boolean;
+};
+
+type ToggleProps = NativeFieldProps & {
+  roleType?: 'consentTrackedInput' | 'consentOptedAdvertiserInput' | 'consentLanguageInput';
+  index?: number;
+  sensitive?: boolean;
+};
+
+type ConsentTextProps = {
+  submissionId: string;
+  text: string;
+  roleType?:
+    | 'consentLanguage'
+    | 'consentTrackedText'
+    | 'consentTrackedField'
+    | 'consentOptedAdvertiserName';
+  label?: string;
+  index?: number;
+  sensitive?: boolean;
+  style?: ViewStyle;
+};
+
+type SubmitButtonProps = {
+  submissionId: string;
+  label: string;
+  title: string;
+  sensitive?: boolean;
+  style?: ViewStyle;
+  onSubmit?: (event: NativeSyntheticEvent<Record<string, never>>) => void;
+};
+
+export const TrustedFormTextField =
+  requireNativeComponent<TextFieldProps>('TrustedFormTextField');
+export const TrustedFormToggle =
+  requireNativeComponent<ToggleProps>('TrustedFormToggle');
+export const TrustedFormConsentText =
+  requireNativeComponent<ConsentTextProps>('TrustedFormConsentText');
+export const TrustedFormSubmitButton =
+  requireNativeComponent<SubmitButtonProps>('TrustedFormSubmitButton');
+```
+
+### 8. Use It From JS
+
+Configure once, then create a certificate and start tracking:
+
+```tsx
+useEffect(() => {
+  TrustedForm.configure({
+    appId: 'your-app-id',
+    apiUrl: 'https://api.trustedform.com',
+    certUrl: 'https://cert.trustedform.com',
+    accessToken: 'your-access-token',
+  });
+
+  (async () => {
+    try {
+      const id = await TrustedForm.createCertificate();
+      setCertificateId(id);
+      await TrustedForm.startTracking(id);
+    } catch (error) {
+      console.warn('TrustedForm bootstrap failed', error);
+    }
+  })();
+}, []);
+```
+
+Tag form elements:
+
+```tsx
+const submissionId = 'contact-info-screen';
+
+<TrustedFormTextField
+  style={styles.input}
+  submissionId={submissionId}
+  label="Name"
+  placeholder="Jane Doe"
+  sensitive
+/>
+
+<TrustedFormTextField
+  style={styles.input}
+  submissionId={submissionId}
+  label="Email Address"
+  placeholder="jane@example.com"
+/>
+
+<TrustedFormConsentText
+  style={styles.consent}
+  submissionId={submissionId}
+  text="I agree to the terms and conditions"
+/>
+
+<TrustedFormToggle
+  style={styles.toggle}
+  submissionId={submissionId}
+  label="I agree to terms"
+  roleType="consentLanguageInput"
+/>
+
+<TrustedFormSubmitButton
+  style={styles.submit}
+  submissionId={submissionId}
+  label="Submit"
+  title="Submit"
+  onSubmit={() => goToNextScreen()}
+/>
+```
+
+Stop tracking when the form is submitted or the screen is torn down:
+
+```tsx
+useEffect(() => {
+  return () => {
+    if (certificateId) {
+      TrustedForm.stopTracking(certificateId);
+    }
+  };
+}, [certificateId]);
+```
+
+### React Native Notes
+
+- **Apply the role after props settle.** RN sets props one at a time; call `updateTrustedFormRole()` from `onAfterUpdateTransaction`, not from individual `@ReactProp` setters.
+- **Set `isSensitive` before `setTrustedFormRole`.** The SDK reads the field value on registration; flagging afterwards leaves the first value unredacted.
+- **Listener ownership.** The SDK wraps focus and checked-change listeners (yours still run). It *owns* the touch listener on tap-tracked roles and the click listener when you pass `onClick` — route your handler through that parameter rather than calling `setOnClickListener` yourself.
+- **RN-drawn toggles.** A JS `Switch` is not a native `CompoundButton`, so it cannot carry a role. Use `TrustedForm.trackToggleInput({...})` to record its changes.
+- **Submit.** Tapping a `TrustedFormSubmitButton` records the submit interaction automatically. Use `TrustedForm.submitForm(certificateId, submissionId)` only for a submit that has no roled button.
+- **Certificates stay native.** JS receives only the certificate id; the module keeps the `Certificate` object.
+- **New architecture.** The legacy `SimpleViewManager`s above run under `newArchEnabled=true` through RN's interop layer; no Fabric-specific configuration is required.
+
+---
+
 ## Best Practices
 
 1. **Always start tracking before displaying forms** - Ensure tracking is active before users interact with form elements
 2. **Stop tracking when forms are submitted or dismissed** - Clean up resources to prevent memory leaks
 3. **Use appropriate element roles** - Choose the correct `TFElementRole` type for each form component
-4. **Mark sensitive fields appropriately** - Use `.sensitive()` modifier for fields containing PII
+4. **Mark sensitive fields appropriately** - Use `.sensitive()` (Compose) or `isSensitive = true` (native/RN) for fields containing PII
 5. **Maintain unique submission IDs** - Use different submission IDs for different forms or form steps
-6. **Handle errors gracefully** - Always handle `TrustedResource.Error` cases
-7. **Clean up resources** - Stop tracking in `onDestroy()` or `onDestroyView()`
+6. **Handle errors gracefully** - Always handle `TrustedResource.Error` cases (rejected promises in React Native)
+7. **Clean up resources** - Stop tracking in `onDestroy()`, `onDestroyView()`, or the RN effect cleanup
 8. **Test thoroughly** - Verify that all form interactions are properly tracked
 9. **Use meaningful labels** - Provide descriptive labels for better certificate documentation
 10. **Consider form state** - Track form state changes and user interactions comprehensively
@@ -688,7 +1437,7 @@ class TrustedFormFragment : Fragment() {
 ## Implementation Checklist
 
 ### Before You Start
-- [ ] TrustedForm SDK is properly configured in Application class
+- [ ] TrustedForm SDK is properly configured in Application class (or via the RN bridge at app startup)
 - [ ] All required configuration parameters are valid
 - [ ] Network connectivity is available
 - [ ] Activity context is valid and accessible
@@ -716,6 +1465,13 @@ class TrustedFormFragment : Fragment() {
 - [ ] Use appropriate modifiers for each element type
 - [ ] Test all form interactions are tracked
 - [ ] Verify sensitive field masking works
+
+### React Native
+- [ ] `TrustedFormPackage` registered in `MainApplication`
+- [ ] `minSdkVersion` is 26 or higher
+- [ ] Roles applied from `onAfterUpdateTransaction`
+- [ ] Submit handler passed through `setTrustedFormRole`'s `onClick`
+- [ ] RN-drawn toggles routed through `trackToggleInput`
 
 ### Cleanup
 - [ ] Stop tracking when form is submitted
@@ -763,6 +1519,24 @@ class TrustedFormFragment : Fragment() {
    - Ensure no other tracking session is interfering
    - Check for memory pressure or system resource issues
 
+### React Native Issues
+
+7. **`NO_ACTIVITY` when starting tracking**
+   - `startTracking` needs a foreground Activity; call it after the app is mounted, not from module init
+
+8. **`NO_CERTIFICATE` on start/stop/submit**
+   - The native module keeps certificates in memory; recreate the certificate after a reload or process death
+
+9. **Native component not found (`TrustedFormTextField` is undefined)**
+   - Confirm `TrustedFormPackage` is added to the package list and the manager's `getName()` matches the string in `requireNativeComponent`
+
+10. **Interactions not recorded on a roled view**
+    - The role is only applied once `submissionId` and `label` are set — verify both props are passed
+    - Confirm `updateTrustedFormRole()` runs from `onAfterUpdateTransaction`
+
+11. **Submit press does not reach JS**
+    - Pass the handler through the `onClick` parameter of `setTrustedFormRole` and export `topSubmit` via `getExportedCustomDirectEventTypeConstants`
+
 ---
 
 ## API Reference
@@ -798,6 +1572,18 @@ TrustedForm.default.stopTracking(certificate: Certificate?, activity: Activity)
 
 // Add screenshot
 TrustedForm.default.addScreenshotTo(certificate: Certificate)
+
+// Submit a form without a roled submit button
+TrustedForm.default.submitForm(submissionId: String, title: String = "Submit", elementId: String = "submit")
+
+// Track a toggle that is not a roled view
+TrustedForm.default.trackToggleInput(
+    submissionId: String,
+    label: String,
+    isOn: Boolean,
+    roleType: String,
+    index: Int? = null
+)
 ```
 
 ### Element Roles
@@ -819,7 +1605,7 @@ TFElementRole.Submit(submissionId: String, label: String, index: Int? = null)
 TFElementRole.ConsentOptedAdvertiserInput(submissionId: String, label: String, index: Int? = null)
 ```
 
-### Modifiers
+### Modifiers (Jetpack Compose)
 
 ```kotlin
 // Text field tracking
@@ -836,4 +1622,35 @@ Modifier.consentTextRole(role: TFElementRole)
 
 // Sensitive field masking
 Modifier.sensitive()
+```
+
+### Native Views (XML, programmatic, React Native)
+
+```kotlin
+// Assign a role; supplying onClick hands click handling to the SDK
+fun View.setTrustedFormRole(role: TFElementRole, onClick: (() -> Unit)? = null)
+
+// Read or clear the current role
+var View.tfElementRole: TFElementRole?
+
+// Sensitive field masking — set before assigning the role
+var View.isSensitive: Boolean
+```
+
+### React Native Bridge
+
+```typescript
+TrustedForm.configure(config: TrustedFormConfig): void
+TrustedForm.createCertificate(): Promise<string>          // resolves to certificate id
+TrustedForm.startTracking(certificateId: string): Promise<boolean>
+TrustedForm.stopTracking(certificateId: string): Promise<boolean>
+TrustedForm.submitForm(certificateId: string, submissionId: string): Promise<boolean>
+TrustedForm.trackToggleInput(options: TrackToggleInputOptions): Promise<boolean>
+```
+
+```tsx
+<TrustedFormTextField submissionId label placeholder multiline sensitive style />
+<TrustedFormToggle submissionId label roleType index sensitive style />
+<TrustedFormConsentText submissionId text roleType label index sensitive style />
+<TrustedFormSubmitButton submissionId label title sensitive onSubmit style />
 ```
