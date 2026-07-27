@@ -41,9 +41,14 @@ Update your app's build.gradle to include the TrustedForm SDK dependency:
 
 ```groovy
 dependencies {
-    implementation "active-prospect:trusted-form:0.5.0"
+    implementation "active-prospect:trusted-form:0.6.0"
 }
 ```
+
+> **Version requirement.** The Jetpack Compose integration works from 0.5.0. The native-view API
+> (`View.setTrustedFormRole`, `View.isSensitive`) that the [React Native Integration](#react-native-integration)
+> section is built on, along with `submitForm` and `trackToggleInput`, was added in **0.6.0**.
+> On 0.5.0 those symbols do not exist and the React Native examples will not compile.
 
 **React Native apps** (`android/app/build.gradle`) also need:
 
@@ -55,7 +60,7 @@ android {
 }
 
 dependencies {
-    implementation "active-prospect:trusted-form:0.5.0"
+    implementation "active-prospect:trusted-form:0.6.0"
     // The SDK POM lists Compose artifacts without explicit versions
     implementation platform("androidx.compose:compose-bom:2023.10.00")
     implementation "androidx.appcompat:appcompat:1.4.1"
@@ -418,14 +423,13 @@ For native/React Native views, set `view.isSensitive = true` **before** `setTrus
 
 ### 6. Add Screenshots to Certificates
 
-The SDK automatically captures screenshots during form interactions, but you can also manually trigger screenshot capture:
+The SDK captures screenshots automatically during form interactions. There is nothing to call.
 
-```kotlin
-// Manual screenshot capture
-certificate?.let { cert ->
-    TrustedForm.default.addScreenshotTo(cert)
-}
-```
+> **No manual capture in 0.6.0.** `TrustedForm.default` is typed `TrustedFormPublicApi`, and that
+> interface declares only `setupTouchListeners`, `removeTouchListeners`, `startTracking`,
+> `stopTracking`, `createCertificate`, `submitForm` and `trackToggleInput`. `addScreenshotTo` is a
+> method on the concrete `TrustedForm` class and is not reachable through the public accessor —
+> `TrustedForm.default.addScreenshotTo(cert)` fails with `Unresolved reference 'addScreenshotTo'`.
 
 #### Screenshot Requirements
 
@@ -435,10 +439,9 @@ certificate?.let { cert ->
 - Activity must be in a visible state
 - Sufficient storage space for screenshot files
 
-**When screenshots are automatically captured:**
+**When screenshots are captured:**
 - When tracking starts (`startTracking()`)
 - When tracking stops (`stopTracking()`)
-- When manually triggered (`addScreenshotTo()`)
 - When submit buttons are tapped (buttons with `TFElementRole.Submit`)
 
 **Screenshot Process:**
@@ -455,32 +458,6 @@ certificate?.let { cert ->
 - Screenshots include timestamps and form state
 - Automatic retry mechanism for failed uploads
 - Local storage cleanup after successful upload
-
-**Manual Screenshot Capture:**
-
-```kotlin
-// Capture screenshot on specific user action
-fun onFormFieldChanged() {
-    certificate?.let { cert ->
-        TrustedForm.default.addScreenshotTo(cert)
-    }
-}
-
-// Capture screenshot before form submission
-fun onSubmitForm() {
-    certificate?.let { cert ->
-        TrustedForm.default.addScreenshotTo(cert)
-    }
-    // Proceed with form submission
-}
-
-// Capture screenshot on important form milestones
-fun onFormStepComplete() {
-    certificate?.let { cert ->
-        TrustedForm.default.addScreenshotTo(cert)
-    }
-}
-```
 
 **Screenshot Troubleshooting:**
 - Ensure tracking is active before capturing screenshots
@@ -656,7 +633,7 @@ class TrustedFormFragment : Fragment() {
     private var currentCertificate: Certificate? = null
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        super.onViewCreated(view: savedInstanceState)
+        super.onViewCreated(view, savedInstanceState)
         
         val composeView = view.findViewById<ComposeView>(R.id.compose_view)
         
@@ -828,31 +805,89 @@ class TrustedFormModule(
 
 ### 2. Text Field
 
+The value the user types has to reach the host app — a lead form submits it to its own backend —
+so the view emits a change event and accepts a `value` prop back. That round trip introduces a
+staleness race; see [Controlled values](#controlled-values-and-the-staleness-race) below for why
+`mostRecentEventCount` exists.
+
 ```kotlin
 package com.yourapp.trustedform
 
+import android.text.Editable
+import android.text.TextWatcher
 import androidx.appcompat.widget.AppCompatEditText
 import com.activeprospect.trustedform.sdk.api.extensions.isSensitive
 import com.activeprospect.trustedform.sdk.api.model.TFElementRole
 import com.activeprospect.trustedform.sdk.api.setTrustedFormRole
 import com.facebook.react.uimanager.ThemedReactContext
+import com.facebook.react.uimanager.UIManagerHelper
 
 class TrustedFormTextFieldView(
-  reactContext: ThemedReactContext,
+  private val reactContext: ThemedReactContext,
 ) : AppCompatEditText(reactContext) {
   var tfSubmissionId: String? = null
   var tfLabel: String = ""
   var tfSensitive: Boolean = false
 
+  /** Last event count JS has seen. Renders older than [nativeEventCount] are stale. */
+  var mostRecentEventCount: Int = 0
+  var pendingValue: String? = null
+
+  private var nativeEventCount = 0
+  private var appliedRoleKey: String? = null
+  private var applyingFromJs = false
+
+  init {
+    // Additive: the SDK installs its own TextWatcher, this one only reports to JS.
+    addTextChangedListener(object : TextWatcher {
+      override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+      override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+      override fun afterTextChanged(s: Editable?) {
+        if (applyingFromJs) return
+        nativeEventCount++
+        val dispatcher = UIManagerHelper.getEventDispatcher(reactContext) ?: return
+        dispatcher.dispatchEvent(
+          TextChangeEvent(
+            UIManagerHelper.getSurfaceId(this@TrustedFormTextFieldView),
+            id,
+            s?.toString().orEmpty(),
+            nativeEventCount,
+          ),
+        )
+      }
+    })
+  }
+
+  /**
+   * Applies the value JS sent, but only if that render saw every change this view has emitted.
+   * A render computed from older text would otherwise overwrite newer keystrokes.
+   */
+  fun applyPendingValue() {
+    val value = pendingValue ?: return
+    pendingValue = null
+    if (mostRecentEventCount != nativeEventCount) return
+    if (value == text?.toString()) return
+
+    applyingFromJs = true
+    setText(value)
+    setSelection(text?.length ?: 0)
+    applyingFromJs = false
+  }
+
+  /** Re-registers only when the role identity changes, so listeners are not stacked per keystroke. */
   fun updateTrustedFormRole() {
     val submissionId = tfSubmissionId ?: return
     if (tfLabel.isBlank()) return
+
+    val roleKey = "$submissionId|$tfLabel|$tfSensitive"
+    if (roleKey == appliedRoleKey) return
 
     // Flag sensitivity first so the SDK redacts the value it reads on registration.
     isSensitive = tfSensitive
     setTrustedFormRole(
       TFElementRole.ConsentTrackedText(submissionId = submissionId, label = tfLabel),
     )
+    appliedRoleKey = roleKey
   }
 }
 ```
@@ -902,11 +937,27 @@ class TrustedFormTextFieldManager : SimpleViewManager<TrustedFormTextFieldView>(
     view.tfSensitive = sensitive
   }
 
-  // Props arrive one at a time; apply the role once the batch is complete.
+  // Held, not applied: `value` and `mostRecentEventCount` arrive in the same batch in
+  // arbitrary order, and the value can only be judged stale once the count is known.
+  @ReactProp(name = "value")
+  fun setValue(view: TrustedFormTextFieldView, value: String?) {
+    view.pendingValue = value
+  }
+
+  @ReactProp(name = "mostRecentEventCount", defaultInt = 0)
+  fun setMostRecentEventCount(view: TrustedFormTextFieldView, count: Int) {
+    view.mostRecentEventCount = count
+  }
+
+  // Props arrive one at a time; act once the batch is complete.
   override fun onAfterUpdateTransaction(view: TrustedFormTextFieldView) {
     super.onAfterUpdateTransaction(view)
     view.updateTrustedFormRole()
+    view.applyPendingValue()
   }
+
+  override fun getExportedCustomDirectEventTypeConstants(): Map<String, Any> =
+    mapOf(TextChangeEvent.EVENT_NAME to mapOf("registrationName" to "onTextChange"))
 
   companion object {
     const val REACT_CLASS = "TrustedFormTextField"
@@ -916,6 +967,9 @@ class TrustedFormTextFieldManager : SimpleViewManager<TrustedFormTextFieldView>(
 
 ### 3. Toggle (checkbox / switch)
 
+Same contract as the text field: a `checked` prop in, a change event out, guarded by the event
+count.
+
 ```kotlin
 package com.yourapp.trustedform
 
@@ -924,9 +978,10 @@ import com.activeprospect.trustedform.sdk.api.extensions.isSensitive
 import com.activeprospect.trustedform.sdk.api.model.TFElementRole
 import com.activeprospect.trustedform.sdk.api.setTrustedFormRole
 import com.facebook.react.uimanager.ThemedReactContext
+import com.facebook.react.uimanager.UIManagerHelper
 
 class TrustedFormToggleView(
-  reactContext: ThemedReactContext,
+  private val reactContext: ThemedReactContext,
 ) : AppCompatCheckBox(reactContext) {
   var tfSubmissionId: String? = null
   var tfLabel: String = ""
@@ -934,9 +989,41 @@ class TrustedFormToggleView(
   var tfIndex: Int = 0
   var tfSensitive: Boolean = false
 
+  var mostRecentEventCount: Int = 0
+  var pendingChecked: Boolean? = null
+
+  private var nativeEventCount = 0
+  private var appliedRoleKey: String? = null
+  private var applyingFromJs = false
+
+  /** Fires on user tap. Additive to the SDK's checked listener, which it does not replace. */
+  override fun toggle() {
+    super.toggle()
+    if (applyingFromJs) return
+    nativeEventCount++
+    val dispatcher = UIManagerHelper.getEventDispatcher(reactContext) ?: return
+    dispatcher.dispatchEvent(
+      ToggleChangeEvent(UIManagerHelper.getSurfaceId(this), id, isChecked, nativeEventCount),
+    )
+  }
+
+  fun applyPendingChecked() {
+    val value = pendingChecked ?: return
+    pendingChecked = null
+    if (mostRecentEventCount != nativeEventCount) return
+    if (value == isChecked) return
+
+    applyingFromJs = true
+    isChecked = value
+    applyingFromJs = false
+  }
+
   fun updateTrustedFormRole() {
     val submissionId = tfSubmissionId ?: return
     if (tfLabel.isBlank()) return
+
+    val roleKey = "$submissionId|$tfLabel|$tfRoleType|$tfIndex|$tfSensitive"
+    if (roleKey == appliedRoleKey) return
 
     val role = when (tfRoleType) {
       "consentTrackedInput" ->
@@ -950,6 +1037,7 @@ class TrustedFormToggleView(
     isSensitive = tfSensitive
     // The SDK wraps the checked-change listener; the checkbox still toggles natively.
     setTrustedFormRole(role)
+    appliedRoleKey = roleKey
   }
 }
 ```
@@ -992,10 +1080,24 @@ class TrustedFormToggleManager : SimpleViewManager<TrustedFormToggleView>() {
     view.tfSensitive = sensitive
   }
 
+  @ReactProp(name = "checked")
+  fun setChecked(view: TrustedFormToggleView, checked: Boolean) {
+    view.pendingChecked = checked
+  }
+
+  @ReactProp(name = "mostRecentEventCount", defaultInt = 0)
+  fun setMostRecentEventCount(view: TrustedFormToggleView, count: Int) {
+    view.mostRecentEventCount = count
+  }
+
   override fun onAfterUpdateTransaction(view: TrustedFormToggleView) {
     super.onAfterUpdateTransaction(view)
     view.updateTrustedFormRole()
+    view.applyPendingChecked()
   }
+
+  override fun getExportedCustomDirectEventTypeConstants(): Map<String, Any> =
+    mapOf(ToggleChangeEvent.EVENT_NAME to mapOf("registrationName" to "onToggleChange"))
 
   companion object {
     const val REACT_CLASS = "TrustedFormToggle"
@@ -1005,9 +1107,13 @@ class TrustedFormToggleManager : SimpleViewManager<TrustedFormToggleView>() {
 
 ### 4. Consent Text
 
+`fontSize` is a prop because the RN side needs to measure this text to give the view a height —
+see [Native views need explicit heights](#native-views-need-explicit-heights).
+
 ```kotlin
 package com.yourapp.trustedform
 
+import android.util.TypedValue
 import androidx.appcompat.widget.AppCompatTextView
 import com.activeprospect.trustedform.sdk.api.extensions.isSensitive
 import com.activeprospect.trustedform.sdk.api.model.TFElementRole
@@ -1023,8 +1129,17 @@ class TrustedFormConsentTextView(
   var tfIndex: Int = 0
   var tfSensitive: Boolean = false
 
+  private var appliedRoleKey: String? = null
+
+  init {
+    setTextSize(TypedValue.COMPLEX_UNIT_SP, DEFAULT_TEXT_SIZE_SP)
+  }
+
   fun updateTrustedFormRole() {
     val submissionId = tfSubmissionId ?: return
+
+    val roleKey = "$submissionId|$tfRoleType|$tfLabel|$tfIndex|$tfSensitive"
+    if (roleKey == appliedRoleKey) return
 
     val role = when (tfRoleType) {
       "consentTrackedText" -> TFElementRole.ConsentTrackedText(submissionId, tfLabel)
@@ -1035,6 +1150,11 @@ class TrustedFormConsentTextView(
 
     isSensitive = tfSensitive
     setTrustedFormRole(role)
+    appliedRoleKey = roleKey
+  }
+
+  companion object {
+    const val DEFAULT_TEXT_SIZE_SP = 13f
   }
 }
 ```
@@ -1042,6 +1162,7 @@ class TrustedFormConsentTextView(
 ```kotlin
 package com.yourapp.trustedform
 
+import android.util.TypedValue
 import com.facebook.react.uimanager.SimpleViewManager
 import com.facebook.react.uimanager.ThemedReactContext
 import com.facebook.react.uimanager.annotations.ReactProp
@@ -1060,6 +1181,12 @@ class TrustedFormConsentTextManager : SimpleViewManager<TrustedFormConsentTextVi
   @ReactProp(name = "text")
   fun setText(view: TrustedFormConsentTextView, text: String?) {
     view.text = text
+  }
+
+  // Must match the RN <Text> used to measure the height (see React Native Notes).
+  @ReactProp(name = "fontSize", defaultFloat = TrustedFormConsentTextView.DEFAULT_TEXT_SIZE_SP)
+  fun setFontSize(view: TrustedFormConsentTextView, fontSize: Float) {
+    view.setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSize)
   }
 
   @ReactProp(name = "roleType")
@@ -1095,7 +1222,10 @@ class TrustedFormConsentTextManager : SimpleViewManager<TrustedFormConsentTextVi
 
 ### 5. Submit Button
 
-The SDK owns the click listener on a `Submit` role, so pass your press handler through the `onClick` parameter of `setTrustedFormRole` and forward it to JS as an event.
+The SDK owns the click listener on a `Submit` role, so pass your press handler through the
+`onClick` parameter of `setTrustedFormRole` and forward it to JS as an event.
+
+All three event classes live in one file:
 
 ```kotlin
 package com.yourapp.trustedform
@@ -1104,6 +1234,45 @@ import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.uimanager.events.Event
 
+/** Text changed natively. [eventCount] is echoed back by JS as `mostRecentEventCount`. */
+class TextChangeEvent(
+  surfaceId: Int,
+  viewTag: Int,
+  private val text: String,
+  private val eventCount: Int,
+) : Event<TextChangeEvent>(surfaceId, viewTag) {
+  override fun getEventName(): String = EVENT_NAME
+
+  override fun getEventData(): WritableMap = Arguments.createMap().apply {
+    putString("text", text)
+    putInt("eventCount", eventCount)
+  }
+
+  companion object {
+    const val EVENT_NAME = "topTextChange"
+  }
+}
+
+/** Toggle changed natively. [eventCount] is echoed back by JS as `mostRecentEventCount`. */
+class ToggleChangeEvent(
+  surfaceId: Int,
+  viewTag: Int,
+  private val checked: Boolean,
+  private val eventCount: Int,
+) : Event<ToggleChangeEvent>(surfaceId, viewTag) {
+  override fun getEventName(): String = EVENT_NAME
+
+  override fun getEventData(): WritableMap = Arguments.createMap().apply {
+    putBoolean("checked", checked)
+    putInt("eventCount", eventCount)
+  }
+
+  companion object {
+    const val EVENT_NAME = "topToggleChange"
+  }
+}
+
+/** Submit button pressed. */
 class SubmitPressEvent(surfaceId: Int, viewTag: Int) : Event<SubmitPressEvent>(surfaceId, viewTag) {
   override fun getEventName(): String = EVENT_NAME
   override fun getEventData(): WritableMap = Arguments.createMap()
@@ -1131,8 +1300,14 @@ class TrustedFormSubmitButtonView(
   var tfLabel: String = "Submit"
   var tfSensitive: Boolean = false
 
+  private var appliedRoleKey: String? = null
+
   fun updateTrustedFormRole() {
     val submissionId = tfSubmissionId ?: return
+
+    val roleKey = "$submissionId|$tfLabel|$tfSensitive"
+    if (roleKey == appliedRoleKey) return
+
     isSensitive = tfSensitive
     // The SDK records the submit tap (value + coordinates), then invokes this callback.
     setTrustedFormRole(
@@ -1140,10 +1315,11 @@ class TrustedFormSubmitButtonView(
     ) {
       emitSubmitEvent()
     }
+    appliedRoleKey = roleKey
   }
 
   private fun emitSubmitEvent() {
-    val dispatcher = UIManagerHelper.getEventDispatcherForReactTag(reactContext, id) ?: return
+    val dispatcher = UIManagerHelper.getEventDispatcher(reactContext) ?: return
     dispatcher.dispatchEvent(SubmitPressEvent(UIManagerHelper.getSurfaceId(this), id))
   }
 }
@@ -1201,6 +1377,12 @@ class TrustedFormSubmitButtonManager : SimpleViewManager<TrustedFormSubmitButton
 
 ### 6. Register the Package
 
+`createViewManagers` is declared on `ReactPackage` as
+`List<ViewManager<in Nothing, in Nothing>>`; matching that signature exactly is the safest form.
+`createNativeModules` is deprecated in favour of `BaseReactPackage.getModule`, and overriding it
+warns — note that `@Suppress("DEPRECATION")` does **not** silence this diagnostic, only
+`@Suppress("OVERRIDE_DEPRECATION")` does.
+
 ```kotlin
 package com.yourapp.trustedform
 
@@ -1210,10 +1392,15 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.uimanager.ViewManager
 
 class TrustedFormPackage : ReactPackage {
+  // ReactPackage.createNativeModules is deprecated in favour of BaseReactPackage.getModule;
+  // @Suppress("DEPRECATION") does not silence an override of a deprecated member.
+  @Suppress("OVERRIDE_DEPRECATION")
   override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> =
     listOf(TrustedFormModule(reactContext))
 
-  override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> =
+  override fun createViewManagers(
+    reactContext: ReactApplicationContext,
+  ): List<ViewManager<in Nothing, in Nothing>> =
     listOf(
       TrustedFormSubmitButtonManager(),
       TrustedFormTextFieldManager(),
@@ -1238,10 +1425,14 @@ override val reactHost: ReactHost by lazy {
 
 ### 7. TypeScript Surface
 
-`src/trustedform/index.ts`:
+`src/trustedform/index.ts`. The three hooks at the bottom are what keep the
+[staleness race](#controlled-values-and-the-staleness-race) and the
+[height problem](#native-views-need-explicit-heights) out of every screen that uses a field.
 
 ```typescript
+import {useCallback, useState} from 'react';
 import {
+  LayoutChangeEvent,
   NativeModules,
   NativeSyntheticEvent,
   requireNativeComponent,
@@ -1279,6 +1470,9 @@ export const TrustedForm = {
     TrustedFormModule.trackToggleInput(options),
 };
 
+export type TextChangePayload = {text: string; eventCount: number};
+export type ToggleChangePayload = {checked: boolean; eventCount: number};
+
 type NativeFieldProps = {
   submissionId: string;
   label: string;
@@ -1289,12 +1483,19 @@ type TextFieldProps = NativeFieldProps & {
   placeholder?: string;
   multiline?: boolean;
   sensitive?: boolean;
+  value?: string;
+  /** Highest eventCount JS has processed. Native ignores stale values. */
+  mostRecentEventCount?: number;
+  onTextChange?: (event: NativeSyntheticEvent<TextChangePayload>) => void;
 };
 
 type ToggleProps = NativeFieldProps & {
   roleType?: 'consentTrackedInput' | 'consentOptedAdvertiserInput' | 'consentLanguageInput';
   index?: number;
   sensitive?: boolean;
+  checked?: boolean;
+  mostRecentEventCount?: number;
+  onToggleChange?: (event: NativeSyntheticEvent<ToggleChangePayload>) => void;
 };
 
 type ConsentTextProps = {
@@ -1308,6 +1509,8 @@ type ConsentTextProps = {
   label?: string;
   index?: number;
   sensitive?: boolean;
+  /** Must match the RN <Text> used to measure this view's height. */
+  fontSize?: number;
   style?: ViewStyle;
 };
 
@@ -1328,96 +1531,238 @@ export const TrustedFormConsentText =
   requireNativeComponent<ConsentTextProps>('TrustedFormConsentText');
 export const TrustedFormSubmitButton =
   requireNativeComponent<SubmitButtonProps>('TrustedFormSubmitButton');
+
+/**
+ * Owns a field's value and the event count that tells native whether a render is current.
+ * Spread `props` onto the component; read `value` for your own submit payload.
+ */
+export function useTrustedFormField(initial: string = '') {
+  const [value, setValue] = useState(initial);
+  const [eventCount, setEventCount] = useState(0);
+
+  const onTextChange = useCallback(
+    (event: NativeSyntheticEvent<TextChangePayload>) => {
+      setEventCount(event.nativeEvent.eventCount);
+      setValue(event.nativeEvent.text);
+    },
+    [],
+  );
+
+  return {
+    value,
+    setValue,
+    props: {value, mostRecentEventCount: eventCount, onTextChange},
+  };
+}
+
+export function useTrustedFormToggle(initial: boolean = false) {
+  const [checked, setChecked] = useState(initial);
+  const [eventCount, setEventCount] = useState(0);
+
+  const onToggleChange = useCallback(
+    (event: NativeSyntheticEvent<ToggleChangePayload>) => {
+      setEventCount(event.nativeEvent.eventCount);
+      setChecked(event.nativeEvent.checked);
+    },
+    [],
+  );
+
+  return {
+    checked,
+    setChecked,
+    props: {checked, mostRecentEventCount: eventCount, onToggleChange},
+  };
+}
+
+/**
+ * Measures an invisible RN <Text> so a roled native view can be given a real height.
+ * Yoga does not measure native view content, so without this they collapse to zero.
+ */
+export function useMeasuredHeight() {
+  const [height, setHeight] = useState(0);
+
+  const onLayout = useCallback((event: LayoutChangeEvent) => {
+    setHeight(Math.ceil(event.nativeEvent.layout.height));
+  }, []);
+
+  return {height, onLayout};
+}
 ```
 
 ### 8. Use It From JS
 
-Configure once, then create a certificate and start tracking:
+Configure once, create a certificate, start tracking, and tag the form. `name.value`,
+`email.value` and `agreed.checked` are the values your own backend submission uses.
 
 ```tsx
-useEffect(() => {
-  TrustedForm.configure({
-    appId: 'your-app-id',
-    apiUrl: 'https://api.trustedform.com',
-    certUrl: 'https://cert.trustedform.com',
-    accessToken: 'your-access-token',
-  });
+import React, {useEffect, useState} from 'react';
+import {StyleSheet, Text, View} from 'react-native';
+import {
+  TrustedForm,
+  TrustedFormConsentText,
+  TrustedFormSubmitButton,
+  TrustedFormTextField,
+  TrustedFormToggle,
+  useMeasuredHeight,
+  useTrustedFormField,
+  useTrustedFormToggle,
+} from './trustedform';
 
-  (async () => {
-    try {
-      const id = await TrustedForm.createCertificate();
-      setCertificateId(id);
-      await TrustedForm.startTracking(id);
-    } catch (error) {
-      console.warn('TrustedForm bootstrap failed', error);
-    }
-  })();
-}, []);
-```
+const SUBMISSION_ID = 'contact-info-screen';
+const CONSENT_TEXT = 'I agree to be contacted about products and services.';
 
-Tag form elements:
+export function ContactForm() {
+  const [certificateId, setCertificateId] = useState<string | null>(null);
 
-```tsx
-const submissionId = 'contact-info-screen';
+  const name = useTrustedFormField();
+  const email = useTrustedFormField();
+  const agreed = useTrustedFormToggle();
+  const consent = useMeasuredHeight();
 
-<TrustedFormTextField
-  style={styles.input}
-  submissionId={submissionId}
-  label="Name"
-  placeholder="Jane Doe"
-  sensitive
-/>
+  useEffect(() => {
+    TrustedForm.configure({
+      appId: 'your-app-id',
+      apiUrl: 'https://api.trustedform.com',
+      certUrl: 'https://cert.trustedform.com',
+      accessToken: 'your-access-token',
+    });
 
-<TrustedFormTextField
-  style={styles.input}
-  submissionId={submissionId}
-  label="Email Address"
-  placeholder="jane@example.com"
-/>
+    (async () => {
+      try {
+        const id = await TrustedForm.createCertificate();
+        setCertificateId(id);
+        await TrustedForm.startTracking(id);
+      } catch (error) {
+        console.warn('TrustedForm bootstrap failed', error);
+      }
+    })();
+  }, []);
 
-<TrustedFormConsentText
-  style={styles.consent}
-  submissionId={submissionId}
-  text="I agree to the terms and conditions"
-/>
+  useEffect(() => {
+    return () => {
+      if (certificateId) {
+        TrustedForm.stopTracking(certificateId);
+      }
+    };
+  }, [certificateId]);
 
-<TrustedFormToggle
-  style={styles.toggle}
-  submissionId={submissionId}
-  label="I agree to terms"
-  roleType="consentLanguageInput"
-/>
-
-<TrustedFormSubmitButton
-  style={styles.submit}
-  submissionId={submissionId}
-  label="Submit"
-  title="Submit"
-  onSubmit={() => goToNextScreen()}
-/>
-```
-
-Stop tracking when the form is submitted or the screen is torn down:
-
-```tsx
-useEffect(() => {
-  return () => {
-    if (certificateId) {
-      TrustedForm.stopTracking(certificateId);
-    }
+  const onSubmit = () => {
+    // name.value / email.value / agreed.checked are the values to POST to your backend.
+    console.log(name.value, email.value, agreed.checked);
   };
-}, [certificateId]);
+
+  return (
+    <View>
+      <TrustedFormTextField
+        {...name.props}
+        style={styles.input}
+        submissionId={SUBMISSION_ID}
+        label="Name"
+        placeholder="Jane Doe"
+        sensitive
+      />
+
+      <TrustedFormTextField
+        {...email.props}
+        style={styles.input}
+        submissionId={SUBMISSION_ID}
+        label="Email Address"
+        placeholder="jane@example.com"
+      />
+
+      {/* Measured off-screen, then applied as an explicit height. */}
+      <View>
+        <Text style={[styles.consentMeasure, styles.hidden]} onLayout={consent.onLayout}>
+          {CONSENT_TEXT}
+        </Text>
+        {consent.height > 0 && (
+          <TrustedFormConsentText
+            style={{height: consent.height}}
+            submissionId={SUBMISSION_ID}
+            text={CONSENT_TEXT}
+            fontSize={13}
+          />
+        )}
+      </View>
+
+      <TrustedFormToggle
+        {...agreed.props}
+        style={styles.toggle}
+        submissionId={SUBMISSION_ID}
+        label="I agree to terms"
+        roleType="consentLanguageInput"
+      />
+
+      <TrustedFormSubmitButton
+        style={styles.submit}
+        submissionId={SUBMISSION_ID}
+        label="Submit"
+        title="Submit"
+        onSubmit={onSubmit}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  // Native views are not measured by Yoga — every one needs an explicit height.
+  input: {height: 56},
+  toggle: {height: 48, width: 48},
+  submit: {height: 48},
+  consentMeasure: {fontSize: 13, lineHeight: 18},
+  hidden: {position: 'absolute', opacity: 0},
+});
 ```
 
 ### React Native Notes
 
 - **Apply the role after props settle.** RN sets props one at a time; call `updateTrustedFormRole()` from `onAfterUpdateTransaction`, not from individual `@ReactProp` setters.
+- **Re-register a role only when its identity changes.** `onAfterUpdateTransaction` runs on *every* prop update — once a controlled `value` is in play, that is every keystroke. Since the SDK wraps focus and checked-change listeners, calling `setTrustedFormRole` each time stacks them. Cache a key built from submissionId / label / roleType / index / sensitivity and early-return when it is unchanged, as every view above does.
 - **Set `isSensitive` before `setTrustedFormRole`.** The SDK reads the field value on registration; flagging afterwards leaves the first value unredacted.
 - **Listener ownership.** The SDK wraps focus and checked-change listeners (yours still run). It *owns* the touch listener on tap-tracked roles and the click listener when you pass `onClick` — route your handler through that parameter rather than calling `setOnClickListener` yourself.
 - **RN-drawn toggles.** A JS `Switch` is not a native `CompoundButton`, so it cannot carry a role. Use `TrustedForm.trackToggleInput({...})` to record its changes.
 - **Submit.** Tapping a `TrustedFormSubmitButton` records the submit interaction automatically. Use `TrustedForm.submitForm(certificateId, submissionId)` only for a submit that has no roled button.
 - **Certificates stay native.** JS receives only the certificate id; the module keeps the `Certificate` object.
 - **New architecture.** The legacy `SimpleViewManager`s above run under `newArchEnabled=true` through RN's interop layer; no Fabric-specific configuration is required.
+
+#### Controlled values and the staleness race
+
+The SDK reads field values for the certificate, but your app still needs them for its own
+submission — so the value has to travel to JS and back. That round trip (native change event → JS
+state → re-render → `value` prop down) is slower than a fast typist, and a render carrying a value
+computed from older text will land after newer keystrokes and overwrite them. Typing `Jane` into a
+naive implementation lands as `Jan`; a field that reformats as you type (`123456789` into an SSN
+mask) loses more.
+
+React Native's own `TextInput` solves this with an event counter, which is what the code above
+implements:
+
+1. Native increments `nativeEventCount` on every change it emits and includes it in the payload.
+2. JS echoes the last count it processed back down as `mostRecentEventCount`.
+3. Native applies an incoming `value` **only** when `mostRecentEventCount == nativeEventCount`.
+   Anything else is a render that has not seen the latest keystroke, and is ignored.
+
+Two details make it work: the value is applied in `onAfterUpdateTransaction` rather than in the
+`@ReactProp` setter (within one batch `value` and `mostRecentEventCount` arrive in arbitrary
+order, so the value can only be judged once the count is known), and native suppresses its own
+change event while writing a JS-supplied value, so echoes do not inflate the counter.
+
+`useTrustedFormField` and `useTrustedFormToggle` wrap all of this; use them rather than wiring
+`value`/`mostRecentEventCount` by hand.
+
+#### Native views need explicit heights
+
+`AppCompatEditText`, `AppCompatTextView`, `AppCompatButton` and `AppCompatCheckBox` rendered
+through a `SimpleViewManager` are laid out by Yoga, which does not measure a native view's
+content. Without an explicit height in the RN style every one of them collapses to zero and the
+form renders blank. Give each roled view a height in its `style`.
+
+Consent language is the hard case: it is the one view whose full text must be legible in the
+certificate screenshot, so a fixed height either clips the copy or wastes space, and the right
+value depends on device width and font scale. Measure it instead — lay out an invisible RN
+`<Text>` with the same copy, `fontSize` and `lineHeight`, take the height from its `onLayout`, and
+apply that to the native view (`useMeasuredHeight` above). Pass the same `fontSize` to
+`TrustedFormConsentText` so the measured text and the rendered text match.
 
 ---
 
@@ -1469,7 +1814,9 @@ useEffect(() => {
 ### React Native
 - [ ] `TrustedFormPackage` registered in `MainApplication`
 - [ ] `minSdkVersion` is 26 or higher
-- [ ] Roles applied from `onAfterUpdateTransaction`
+- [ ] Roles applied from `onAfterUpdateTransaction`, and re-applied only when the role identity changes
+- [ ] Controlled fields use the `mostRecentEventCount` guard (via `useTrustedFormField` / `useTrustedFormToggle`)
+- [ ] Every roled native view has an explicit height; consent text height is measured
 - [ ] Submit handler passed through `setTrustedFormRole`'s `onClick`
 - [ ] RN-drawn toggles routed through `trackToggleInput`
 
@@ -1537,6 +1884,15 @@ useEffect(() => {
 11. **Submit press does not reach JS**
     - Pass the handler through the `onClick` parameter of `setTrustedFormRole` and export `topSubmit` via `getExportedCustomDirectEventTypeConstants`
 
+12. **Typing drops characters, or a formatted field mangles input**
+    - The `value` prop is being applied from a stale render — see [Controlled values](#controlled-values-and-the-staleness-race). Use `useTrustedFormField` so `mostRecentEventCount` is echoed back and stale renders are ignored
+
+13. **The form renders blank, or a field is invisible**
+    - Yoga does not measure native view content; give every roled view an explicit height and measure the consent text — see [Native views need explicit heights](#native-views-need-explicit-heights)
+
+14. **Interactions are recorded more than once, or focus handlers run repeatedly**
+    - The role is being re-applied on every prop update, stacking the listeners the SDK wraps. Cache a role key and early-return when it has not changed
+
 ---
 
 ## API Reference
@@ -1569,9 +1925,6 @@ TrustedForm.default.startTracking(certificate: Certificate, activity: Activity)
 
 // Stop tracking
 TrustedForm.default.stopTracking(certificate: Certificate?, activity: Activity)
-
-// Add screenshot
-TrustedForm.default.addScreenshotTo(certificate: Certificate)
 
 // Submit a form without a roled submit button
 TrustedForm.default.submitForm(submissionId: String, title: String = "Submit", elementId: String = "submit")
@@ -1649,8 +2002,19 @@ TrustedForm.trackToggleInput(options: TrackToggleInputOptions): Promise<boolean>
 ```
 
 ```tsx
-<TrustedFormTextField submissionId label placeholder multiline sensitive style />
-<TrustedFormToggle submissionId label roleType index sensitive style />
-<TrustedFormConsentText submissionId text roleType label index sensitive style />
+<TrustedFormTextField
+  submissionId label placeholder multiline sensitive style
+  value mostRecentEventCount onTextChange />
+<TrustedFormToggle
+  submissionId label roleType index sensitive style
+  checked mostRecentEventCount onToggleChange />
+<TrustedFormConsentText submissionId text roleType label index sensitive fontSize style />
 <TrustedFormSubmitButton submissionId label title sensitive onSubmit style />
+```
+
+```typescript
+// Hooks that own value + event count, and measure a height for a native view
+useTrustedFormField(initial?: string): {value, setValue, props}
+useTrustedFormToggle(initial?: boolean): {checked, setChecked, props}
+useMeasuredHeight(): {height, onLayout}
 ```
